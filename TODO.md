@@ -1,5 +1,14 @@
 # TODO
 
+## Data
+
+- [ ] Multi-feature priors: tables with k feature columns plus `y`.
+  - `draw_X` returns shape `(n_rows, k)`, each column with its own centre and spread.
+  - `LinearPrior` uses a weight vector of shape `(k,)`: `X @ m + b`.
+  - `QuadraticPrior` standardises each column; decide between per-feature squared terms and pairwise interactions.
+  - Every table in a batch needs the same k, or padding plus a column mask.
+  - `draw_table`, `hidden_mask[..., -1]` and the model need no change.
+
 ## Training
 
 - [ ] Hide random feature cells during training, not only `y` in the query rows, so the model learns to fill in any column (the README's imputation goal).
