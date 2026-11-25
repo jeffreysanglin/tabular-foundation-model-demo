@@ -24,7 +24,7 @@ class MathematicPrior(ABC):
     """A base class for families of functions. Define a subclass for a new member."""
     name = 'base'
 
-    def _require_X(X):
+    def _require_X(self, X):
         if X is None:
             raise MissingXError(self.name)
         return X
@@ -80,7 +80,7 @@ class QuadraticPrior(MathematicPrior):
         self.slope_range = slope_range
 
     def gen_param_sample(self, rng, X):
-        X = self._require_X(self, X)
+        X = self._require_X(X)
 
         # Randomised scales, drawn first and separately for each term
         scale_a = log_uniform(rng, *self.curvature_range)
