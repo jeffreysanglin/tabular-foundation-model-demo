@@ -1,0 +1,1 @@
+"""Generate synthetic data using mathematical function priors to generate batch tabular data."""
