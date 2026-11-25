@@ -1,0 +1,15 @@
+# Numerics and prior sampling
+numpy>=2.0
+
+# Plotting, used by data/example_prior_generator.ipynb
+matplotlib>=3.8
+seaborn>=0.13
+
+# Model selection and evaluation utilities
+scikit-learn>=1.4
+
+# Model. On Linux, the PyPI wheel already includes CUDA support.
+# On Windows, or to match a specific CUDA version, install torch first with the
+# command from https://pytorch.org/get-started/locally/ and then run
+# `pip install -r requirements.txt`.
+torch>=2.5
