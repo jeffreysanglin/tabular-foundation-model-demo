@@ -2,6 +2,8 @@
 
 Last updated: 2026-11-25
 
+> This file is the record of the plan; update it at the end of each session.
+
 Build a PyTorch transformer that treats each table cell as a token, alternates attention across columns and rows, and uses no row positional embedding. Data generation is done (chunks 0–1); model code starts at chunk 2. Work runs in nine chunks; each stops for review.
 
 ## At a glance
