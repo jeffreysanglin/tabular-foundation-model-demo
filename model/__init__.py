@@ -1,0 +1,1 @@
+"""Tabular transformer: configuration, building blocks and the full model."""
