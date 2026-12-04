@@ -148,3 +148,20 @@
 > [!NOTE]
 > "L is the number of tokens, D is the items in each token's vector, and we split that vector across the heads equally."
 > Yes, and D is our choice, not tied to the input data.
+
+# For the presentation
+
+## Two-axis layers
+- **Point:** a table is a grid, so each layer attends along two axes: across a row's features, then down a column's rows.
+- **Why it matters:** it respects table structure (a row is one example, a column is one variable) and costs n·d·(n + d) instead of (n·d)².
+- **Visual:** the grid with one highlighted cell: arrows across its row, then down its column, stopping at the context rows.
+
+## Context and hidden rows
+- **Point:** context rows have `y` known; query rows have `y` hidden. The model learns the X–y relationship from the context in a single forward pass, like `fit` and `predict` combined.
+- **Why it matters:** query rows attend only to context rows, never to each other, so one prediction cannot affect another. The same pattern runs in pretraining and on a real table.
+- **Visual:** the 8-row worked example, with rows 1–5 shaded as context and rows 6–8 showing "?" for `y`.
+
+## Column identity vectors
+- **Point:** each column gets a random vector, redrawn every pass and added to all its cells, so the model can tell columns apart.
+- **Why it matters:** it works like a name tag, not a position: the model cannot learn anything from column order, so it generalises to tables with any column order.
+- **Visual:** two columns with different coloured tags, then the same table with the columns swapped and the predictions unchanged.
