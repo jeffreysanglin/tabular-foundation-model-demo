@@ -63,3 +63,105 @@
 > [!NOTE]
 > `# Create X with height of n_rows`
 > One `X` value per row; with multi-feature priors this becomes `(n_rows, k)`.
+
+# 2026-12-04: Neural net (attention and config)
+
+## Attention mechanics
+- `Attention(Q, K, V) = softmax(Q·Kᵀ / √d_key) · V`.
+- Each token's q, k, v come from its vector x times learned weights: `q = x·W_Q`, `k = x·W_K`, `v = x·W_V`. The weights are shared by all tokens; each head has its own set.
+- `Q·Kᵀ` is a grid of dot products: entry (i, j) = query i · key j. Each dot product sums over the d_key numbers in one vector, never over tokens.
+- d_key is the length of each q/k vector (32 here), not the number of tokens. Dividing by √d_key keeps scores at a standard deviation of about 1 whatever the head width.
+- Softmax exponentiates, then divides by the total: weights are positive, sum to 1, keep the score order and sharpen differences. It is the smooth version of "pick the highest".
+- Each query's output is a weighted average of **all** key tokens' V, not only the highest-weighted one. V belongs to the key tokens; the output belongs to the query and has length d_v (usually = d_key).
+- Spreadsheet version: one row per (query token, key token) pair is a cross join; `MMULT(Q, TRANSPOSE(K))` gives the same scores without repeating values.
+
+## Heads and shapes
+- D = `d_model` = 128 is the width of every token's vector. Heads split that vector (4 × 32); every head sees every token. L (tokens per group) is the same in every head.
+- N = independent attention groups (rows or columns across the batch). Heads split the vector; groups split the tokens.
+- Head outputs are joined per token (4 × 32 = 128) and multiplied by W_O.
+
+## Two-axis layers
+- Still token against token, but restricted: each cell attends to its row (across features), then to its column in the context rows (across rows).
+- Cost n·d·(n + d) instead of (n·d)² for full attention. TabPFN calls it "two-way attention"; the general idea is axial attention.
+
+## Inside the layer
+- **Residual stream:** every cell stays a 128-number vector from the embedding to the last layer, because `x + f(x)` needs a fixed width. 128 is a capacity choice, unrelated to the data's size.
+- **Feed-forward block** (an MLP: linear layers with an activation between): 128 → 512 → GELU → 128. Expand into candidate features, gate them, combine back. The reverse shape of an autoencoder, and not trained to reconstruct.
+- **Gaussian head:** a small MLP maps the hidden `y` cell's 128-number encoding to μ and log σ². μ is the mean of the predicted distribution N(μ, σ²), not the mean of the 128 numbers and not a random sample.
+
+## Config cheat sheet
+- `d_model`: vector width; raise if underfitting.
+- `n_heads`: keep each head at 32–64 numbers.
+- `n_layers`: rounds of row–column exchange; first to raise if underfitting.
+- `d_ff`: 4 × `d_model`.
+- `dropout`: 0, because every batch is new data.
+- `col_id_dim`: length of a random column tag. Like a positional embedding, but it marks identity, not order.
+- `clip_sd`: clips normalised inputs, not gradients.
+- `log_var_range`: clamps the head's log σ² so the loss stays finite. A hard clamp has no gradient beyond its bounds.
+- `n_bins`: more bins give finer resolution but less training signal per bin. Consider quantile bins or label smoothing.
+
+## Training choices
+- Loss: Gaussian negative log-likelihood on hidden cells, in normalised units.
+- LayerNorm, not BatchNorm, which would mix statistics across unrelated tables.
+- Weight decay: small, for stability, not overfitting.
+- Gradient clipping caps the update size when a batch produces a huge gradient.
+- Mixed precision (bfloat16) runs matrix maths in 16-bit for speed and memory.
+
+## My learnings
+
+> [!NOTE]
+> "Oh, so QKᵀ isn't a dot product?"
+> It is many: one dot product per query–key pair, each summed over the vector's numbers.
+
+> [!NOTE]
+> "It only holds because we repeat token 1's Q on every row for each key token."
+> That layout is a cross join. The matrix form gets the same scores without repeating anything.
+
+> [!NOTE]
+> "So why isn't d = 5?"
+> d_key counts the numbers inside one vector, not the tokens. Dividing by the token count would make attention depend on table size.
+
+> [!NOTE]
+> "Only the V from the max value of softmax is applied?"
+> No: every V is applied, scaled by its weight. Using only the top one (hard attention) has no gradient.
+
+> [!NOTE]
+> "The product of the softmax and V is the summed product; if d were larger, the output would be length d."
+> Yes: one weighted sum per query, of length d_v.
+
+> [!NOTE]
+> "In TabPFN it's a cell attending to cells in its row, and to the same column in the context rows."
+> Yes. Still token against token, just over a smaller set of tokens.
+
+> [!NOTE]
+> "The feed-forward block is really the inverse of an encoder/decoder: adding complexity, then filtering it out."
+> Close: expand, gate with GELU, combine back. Without the GELU, the two matrices would collapse into one.
+
+> [!NOTE]
+> "The column ID is like a position, but it identifies the column instead of signalling order."
+> Yes, and it's redrawn every pass, so order can't be learned from it.
+
+> [!NOTE]
+> "More, finer bins may not have enough signal spread across them."
+> Right: the cost is statistical, not computational.
+
+> [!NOTE]
+> "L is the number of tokens, D is the items in each token's vector, and we split that vector across the heads equally."
+> Yes, and D is our choice, not tied to the input data.
+
+# For the presentation
+
+## Two-axis layers
+- **Point:** a table is a grid, so each layer attends along two axes: across a row's features, then down a column's rows.
+- **Why it matters:** it respects table structure (a row is one example, a column is one variable) and costs n·d·(n + d) instead of (n·d)².
+- **Visual:** the grid with one highlighted cell: arrows across its row, then down its column, stopping at the context rows.
+
+## Context and hidden rows
+- **Point:** context rows have `y` known; query rows have `y` hidden. The model learns the X–y relationship from the context in a single forward pass, like `fit` and `predict` combined.
+- **Why it matters:** query rows attend only to context rows, never to each other, so one prediction cannot affect another. The same pattern runs in pretraining and on a real table.
+- **Visual:** the 8-row worked example, with rows 1–5 shaded as context and rows 6–8 showing "?" for `y`.
+
+## Column identity vectors
+- **Point:** each column gets a random vector, redrawn every pass and added to all its cells, so the model can tell columns apart.
+- **Why it matters:** it works like a name tag, not a position: the model cannot learn anything from column order, so it generalises to tables with any column order.
+- **Visual:** two columns with different coloured tags, then the same table with the columns swapped and the predictions unchanged.
