@@ -83,10 +83,15 @@
 ## Two-axis layers
 - Still token against token, but restricted: each cell attends to its row (across features), then to its column in the context rows (across rows).
 - Cost n·d·(n + d) instead of (n·d)² for full attention. TabPFN calls it "two-way attention"; the general idea is axial attention.
+- The two attention steps run in sequence, not side by side: `across_rows` takes `across_features`' outputs as its inputs.
+- Features first means a context row's `y` already carries its X when the hidden `y` compares against it, so the comparison is between X–y pairs.
+- `across_rows` stays within one column: `y` cells attend to context `y` cells, and X cells to context X cells.
+- X cells learn from other rows' X cells too, and can carry the `y` values of similar rows back to the hidden `y` in the next layer.
 
 ## Inside the layer
 - **Residual stream:** every cell stays a 128-number vector from the embedding to the last layer, because `x + f(x)` needs a fixed width. 128 is a capacity choice, unrelated to the data's size.
 - **Feed-forward block** (an MLP: linear layers with an activation between): 128 → 512 → GELU → 128. Expand into candidate features, gate them, combine back. The reverse shape of an autoencoder, and not trained to reconstruct.
+- **GELU:** GELU(x) = x · Φ(x) uses capital Φ, the cumulative area, not lowercase φ, the bell curve's height. It dips below 0 (to −0.17 near x = −0.75) because x falls faster than Φ(x) shrinks; that is harmless in a hidden layer.
 - **Gaussian head:** a small MLP maps the hidden `y` cell's 128-number encoding to μ and log σ². μ is the mean of the predicted distribution N(μ, σ²), not the mean of the 128 numbers and not a random sample.
 
 ## Config cheat sheet
