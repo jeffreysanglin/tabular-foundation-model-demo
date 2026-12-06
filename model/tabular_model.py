@@ -3,7 +3,12 @@ import torch
 import torch.nn as nn
 
 from .embeddings import ColumnIdentityEmbedding, ContextNormaliser, ValueEmbedding
-from .prediction_heads import GaussianHead, gaussian_nll, gaussian_to_original_units
+from .prediction_heads import (
+    BinnedHead,
+    GaussianHead,
+    gaussian_nll,
+    gaussian_to_original_units,
+)
 from .layers import TwoAxisLayer
 
 
@@ -16,7 +21,10 @@ class TabularModel(nn.Module):
         self.value_embedding = ValueEmbedding(config)
         self.column_identity = ColumnIdentityEmbedding(config)
         self.layers = nn.ModuleList(TwoAxisLayer(config) for _ in range(config.n_layers))
-        self.prediction_heads = nn.ModuleDict({"gaussian": GaussianHead(config)})      # chunk 8 adds "binned"
+        self.prediction_heads = nn.ModuleDict({
+            "gaussian": GaussianHead(config),
+            "binned": BinnedHead(config)
+        })
 
     def forward(self, batch, generator=None):
         """Returns each head's output (normalised units) and the normaliser fitted to this batch."""
@@ -36,11 +44,13 @@ class TabularModel(nn.Module):
         return outputs, normaliser
 
     def loss(self, batch):
-        """Training loss on the hidden cells, in normalised units."""
+        """Training loss on the hidden cells: Gaussian NLL + λ · binned cross-entropy, in normalised units."""
         outputs, normaliser = self(batch)
         target_z = normaliser.transform(batch.targets, clip=False)
-        mean, log_var = outputs["gaussian"]
-        return gaussian_nll(mean, log_var, target_z, batch.hidden_mask)
+        nll = gaussian_nll(*outputs["gaussian"], target_z, batch.hidden_mask)
+        bin_idx = self.prediction_heads["binned"].bin_index(target_z)
+        ce = binned_ce(outputs["binned"], bin_idx, batch.hidden_mask)
+        total = nll + self.config.binned_weight * ce
 
     @torch.no_grad()
     def predict(self, batch, generator=None):
