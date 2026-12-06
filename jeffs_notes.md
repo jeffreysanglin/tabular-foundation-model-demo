@@ -154,6 +154,73 @@
 > "L is the number of tokens, D is the items in each token's vector, and we split that vector across the heads equally."
 > Yes, and D is our choice, not tied to the input data.
 
+# 2026-12-06: Model assembly (chunks 5–8)
+
+## Embeddings
+- **Value embedding:** vector = z · w_value + is_hidden · w_hidden + b. Visible values lie along one learned direction; every hidden cell sits at one separate point.
+- **Normalising:** divide by the SD (√variance), not the variance, so z is unitless and the same table in different units looks identical.
+- **Column identity:** the tag is 32 random numbers per column, redrawn every call; `Linear(32, 128)` is learned. The projection learns the tags' scale and which slice of the 128-number space they occupy, so they separate columns without drowning the value.
+- Tags are **added** element by element, not concatenated, which keeps every cell at 128 numbers.
+
+## Gaussian head
+- Starts with LayerNorm: the residual stream's scale drifts over 6 layers, so each cell is reset to a standard scale before the read-out (like GPT-2's final `ln_f`).
+- A hidden `Linear` + GELU lets μ and σ depend non-linearly on the encoding; it costs about 16,500 parameters.
+- `unbind` is the opposite of `stack`: it splits the 2 outputs per cell into `mean` and `raw_log_var`.
+- **Soft clamp:** `mid + half · tanh((t − mid) / half)` keeps log σ² inside its range while the gradient never reaches 0. tanh = 2·sigmoid(2x) − 1: same S-shape, centred on 0, slope 1 at the midpoint (sigmoid's is 0.25).
+- **`gaussian_nll`** is the training loss. It is a [B, n, n_cols] tensor, masked to hidden cells, then averaged to a scalar. Wrong and confident costs most; right and appropriately confident scores best.
+- **Back to original units:** μ needs scale and shift (`inverse`); σ needs scale only.
+
+## Full model
+- `forward`: normalise → value embedding + column tags → 6 two-axis layers → output heads. Outputs stay in normalised units; only `predict` converts back.
+- 6 layers means 6 rounds, each covering every row and column at once; each layer has its own weights.
+- `nn.ModuleList` / `nn.ModuleDict`, not a plain list or dict, so PyTorch registers the parameters.
+- First end-to-end run on CUDA: 1,609,090 parameters; loss 1.577 → −0.06 over 200 steps on one batch. A negative NLL is fine once σ is small and accurate.
+
+## Binned head (chunk 8)
+- 64 bins over ±5 SD (10 SD / 64 = 0.156 SD each). The head outputs one score per bin; softmax turns them into probabilities.
+- Loss: cross-entropy on the bin holding the true value; total = NLL + λ · CE. CE starts near ln 64 ≈ 4.16.
+- Point prediction: the probability-weighted average of the bin centres. Unlike the Gaussian, it can show two peaks.
+
+## Practicalities
+- "Head" means both attention head and output head, so the output file is `prediction_heads.py`.
+- `d` (columns) clashed with `d_model` (vector width); it is now `n_cols`.
+- Notebook in `model/`: put the repo root first with `sys.path.insert(0, ...)`, then restart the kernel; generic package names like `data` and `utils` can clash with installed packages.
+- GitHub does not let a pull request's author approve their own pull request.
+
+## My learnings
+
+> [!NOTE]
+> "Oh, we just need it to be the SD to normalise."
+> Yes: the variance is the easy intermediate step; the square root makes it the SD.
+
+> [!NOTE]
+> "If it's learned, it can learn the scale and direction of the tags and avoid confusing true value with tag randomness."
+> Exactly: the tags are random, but where and how strongly they land is learned.
+
+> [!NOTE]
+> "So `unbind` is almost the opposite of `stack`?"
+> Yes: `stack` adds an axis; `unbind` removes one and returns the pieces.
+
+> [!NOTE]
+> "Is that why we need the mid and half? To centre it?"
+> Yes: `mid` moves the centre, `half` sets the reach, and dividing by `half` keeps the slope at the centre equal to 1.
+
+> [!NOTE]
+> "tanh and sigmoid: similar shape, different range, and tanh is steeper."
+> Yes: tanh is squeezed horizontally and stretched vertically by 2 each, so it is 4 times as steep at the midpoint.
+
+> [!NOTE]
+> "Right, because we're making it output a μ and σ separately."
+> And each is scored and converted back in its own way.
+
+> [!NOTE]
+> "So `gaussian_nll` is our loss function for the optimiser?"
+> Yes: `loss.backward()` computes its gradients and `optimizer.step()` lowers it.
+
+> [!NOTE]
+> "Why call it heads.py when attention is multi-headed?"
+> Fair point; renamed to `prediction_heads.py`.
+
 # For the presentation
 
 ## Two-axis layers
