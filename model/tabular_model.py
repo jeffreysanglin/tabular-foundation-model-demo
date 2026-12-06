@@ -43,7 +43,7 @@ class TabularModel(nn.Module):
         outputs = {name: head(x) for name, head in self.prediction_heads.items()}
         return outputs, normaliser
 
-    def loss(self, batch):
+    def loss(self, batch, return_parts=False):
         """Training loss on the hidden cells: Gaussian NLL + λ · binned cross-entropy, in normalised units."""
         outputs, normaliser = self(batch)
         target_z = normaliser.transform(batch.targets, clip=False)
@@ -51,6 +51,11 @@ class TabularModel(nn.Module):
         bin_idx = self.prediction_heads["binned"].bin_index(target_z)
         ce = binned_ce(outputs["binned"], bin_idx, batch.hidden_mask)
         total = nll + self.config.binned_weight * ce
+        if return_parts:
+            res = (total, {"nll": nll, "ce": ce})
+        else:
+            res = total
+        return  res
 
     @torch.no_grad()
     def predict(self, batch, generator=None):
