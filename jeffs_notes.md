@@ -221,6 +221,54 @@
 > "Why call it heads.py when attention is multi-headed?"
 > Fair point; renamed to `prediction_heads.py`.
 
+# 2026-12-06: Training plan and T1
+
+## Two losses
+- `total = nll + λ · ce`: by the chain rule, each head's own weights learn only from their own loss; the shared 6 layers get the sum of both gradients.
+- Both losses target the hidden `y`'s distribution, so their gradients mostly agree (multi-task learning).
+- `ce` starts near ln 64 ≈ 4.16 and `nll` near 1.5, so the binned loss dominates the shared layers early. That may help (cross-entropy gradients are bounded and steady) or hurt (features favour the histogram). Check with λ = 0 against λ = 1; remedies are a lower λ, rescaling `ce`, scheduling λ, or `x.detach()` into the binned head.
+- `binned_ce` needs `hidden_mask` for the same reason as `gaussian_nll`: the head scores every cell, but visible cells are copies of the input and would teach nothing.
+
+## Binned head details
+- `edges` are the 65 fence posts between 64 bins; `centres` are their midpoints.
+- `register_buffer` stores a fixed tensor that moves with `.to(device)` and is saved with the model, but is never updated by the optimiser.
+- `torch.bucketize` with the 63 inner edges gives each target's bin; anything beyond ±5 SD lands in the end bins.
+
+## Optimiser and schedule (T1)
+- **Epoch** = a fixed number of steps (500), because every step draws fresh tables.
+- **Scheduler:** `LambdaLR` with one `lr_factor` function: linear warm-up to the peak (3e-4), then cosine decay towards 0. Built-in alternative: `SequentialLR(LinearLR, CosineAnnealingLR)`; `OneCycleLR` also cycles momentum by default.
+- **Warm-up** protects the first steps while AdamW's running averages are unreliable; `max(1, …)` only guarantees at least 1 warm-up step.
+- **Decay** lets later, smaller steps settle into a good low point.
+- **Weight decay is split:** weight matrices (2-D) are decayed; biases and LayerNorm weights (1-D) are not, because shrinking them only fights LayerNorm's scaling.
+
+## LayerNorm vs ContextNormaliser
+- **Linear weights** are the model's knowledge: matrices that mix numbers (W_Q, W_K, W_V, W_O, W₁, W₂).
+- **LayerNorm** normalises the values flowing through the model: each cell's 128 numbers, before every attention and feed-forward block (pre-LayerNorm) and at the start of each head. Its γ (gain) and β (shift) set each feature's final scale.
+- **`ContextNormaliser`** normalises the raw table values down each column, once, at the start.
+- Only `ContextNormaliser` is undone after prediction, because only table values have real units. LayerNorm's output feeds learned weights that adapt to it, and the residual stream itself is never replaced, so there is nothing to undo.
+
+## My learnings
+
+> [!NOTE]
+> "Ah, because of backpropagation using the chain rule?"
+> Yes: the shared layers sit on both loss paths, so their gradients add.
+
+> [!NOTE]
+> "Can the scale imbalance actually help a bit? Can binning get the model to optimise both?"
+> Plausibly: steady cross-entropy gradients can shape good shared features; the λ comparison decides.
+
+> [!NOTE]
+> "So the learning rate gradually reduces to fine-tune the training."
+> Yes: large steps early for progress, small steps late to settle.
+
+> [!NOTE]
+> "LayerNorm normalises the values from the previous layer, which is different from the weights inside the linear or attention layers."
+> Yes: it rescales activations each pass and never touches other layers' weights.
+
+> [!NOTE]
+> "The data is normalised multiple times; do we ever de-normalise the LayerNorms?"
+> No: only the table's real units need restoring; LayerNorm's scale is absorbed by the learned weights.
+
 # For the presentation
 
 ## Two-axis layers
