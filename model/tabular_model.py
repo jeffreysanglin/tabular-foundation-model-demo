@@ -32,7 +32,7 @@ class TabularModel(nn.Module):
         for layer in self.layers:                                          # 6 two-axis layers
             x = layer(x, batch.n_context)                                  # [B, n, n_cols, D] throughout
         # Create our outputs (still normalized).
-        outputs = {name: head(x) for name, head in self.output_heads.items()}
+        outputs = {name: head(x) for name, head in self.prediction_heads.items()}
         return outputs, normaliser
 
     def loss(self, batch):

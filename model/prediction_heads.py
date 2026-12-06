@@ -3,6 +3,7 @@ import math
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 
 class GaussianHead(nn.Module):
@@ -51,3 +52,43 @@ def gaussian_nll(mean, log_var, target, hidden_mask):
 def gaussian_to_original_units(mean, log_var, normaliser):
     """Normalised (mean, log_var) -> (mean, SD) in each table's original units."""
     return normaliser.inverse(mean), torch.exp(0.5 * log_var) * normaliser.std
+
+
+class BinnedHead(nn.Module):
+    """Predict a histogram over fixed bins of normalised value for every cell (a piecewise-constant distribution)."""
+
+    def __init__(self, config):
+        super().__init__()
+        edges = torch.linspace(-config.clip_sd, config.clip_sd, config.n_bins + 1)   # 65 edges -> 64 bins
+        self.register_buffer("edges", edges)                                         # moves with .to(device); not learned
+        self.register_buffer("centres", (edges[:-1] + edges[1:]) / 2)
+        self.mlp = nn.Sequential(
+            nn.LayerNorm(config.d_model),
+            nn.Linear(config.d_model, config.d_model),
+            nn.GELU(),
+            nn.Linear(config.d_model, config.n_bins),                # one score (logit) per bin
+        )
+
+    def forward(self, x):
+        """x: [B, n, n_cols, D]. Returns logits [B, n, n_cols, n_bins]."""
+        return self.mlp(x)
+
+    def bin_index(self, target):
+        """Bin each target falls in, [B, n, n_cols]; values beyond ±clip_sd go to the end bins."""
+        # contiguous ensures tensors ordered in memory. bucketize finds the right bin.
+        return torch.bucketize(target.contiguous(), self.edges[1:-1].contiguous())
+
+    def mean(self, logits):
+        """Point prediction: probability-weighted average of the bin centres, in normalised units."""
+        return (logits.softmax(dim=-1) * self.centres).sum(dim=-1)
+
+
+def binned_ce(logits, bin_idx, hidden_mask):
+    """Cross-entropy of the true bin, averaged over hidden cells.
+
+    Args:
+        logits:      [B, n, n_cols, n_bins] bin scores for every cell.
+        bin_idx:     [B, n, n_cols] index of the bin holding each true value.
+        hidden_mask: [B, n, n_cols] bool; True for the cells the loss is scored on.
+    """
+    return F.cross_entropy(logits[hidden_mask], bin_idx[hidden_mask])     # [k, n_bins] and [k]

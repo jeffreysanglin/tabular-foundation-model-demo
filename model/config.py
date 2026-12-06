@@ -14,6 +14,7 @@ class ModelConfig:
     clip_sd: float = 5.0                    # After normalizing X (inputs), set any value to +-5 before embedded (including X and y cols).
     log_var_range: tuple = (-10.0, 10.0)    # clamp for the Gaussian head
     n_bins: int = 64                        # number of bins to assign prediction probabilities to. e.g. 10 could mean predicting range of 10 (from clip_sd) over 10 bins: each bin as 1 SD.
+    binned_weight: float = 1.0              # Lambda: weight of the binned cross-entropy in total loss.
 
     def __post_init__(self):
         if self.d_model % self.n_heads != 0:
