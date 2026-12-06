@@ -2,23 +2,71 @@
 
 Last updated: 2026-12-06
 
-Train `TabularModel` on freshly drawn synthetic tables for a set number of epochs, with validation, checkpoints and plots. The logic lives in a `training/` package; a short `train_model.ipynb` at the repo root drives it. This plan follows `docs/neural_net_plan.md`; `docs/implementation_plan.md` remains the record.
-
-**Prerequisite:** wire the binned head into `model/tabular_model.py` (import, register `"binned"`, combined loss), so training uses NLL + λ · cross-entropy.
+Train `TabularModel` on freshly drawn synthetic tables, select checkpoints on a small development set of **real** tables, and report once on separate real **test** tables, following the protocol of Hollmann et al. (2025) [1]. The logic lives in a `training/` package and a small `data/real_tables.py` helper; `train_model.ipynb` at the repo root drives training and, at the end, the test evaluation. This plan follows `docs/neural_net_plan.md`; `docs/implementation_plan.md` remains the record.
 
 ## What an epoch means here
 
-There is no fixed dataset: every step draws new tables from the priors, so the model never sees a table twice. An **epoch is a fixed number of steps** (default 500), which sets the rhythm for validation, logging and checkpoints. The risk is undertraining, not overfitting.
+There is no fixed training dataset: every step draws new tables from the priors, so the model never sees a table twice. An **epoch is a fixed number of steps** (default 500), which sets the rhythm for validation, logging and checkpoints. Because every batch is new, the training loss is already an honest measure on the priors; the real-data sets measure something the training loss cannot: whether the priors transfer to real tables.
+
+## Three kinds of data
+
+| Role | Data | Used for | Used when |
+| --- | --- | --- | --- |
+| Training | Synthetic tables from `LinearPrior` and `QuadraticPrior` | Weight updates; training loss tracks learning on the priors | Every step |
+| Validation (development) | **penguins** (flipper length → body mass), **mpg** (horsepower → mpg) | Choosing `best.pt`, comparing runs (λ = 0 vs 1, learning rates), transfer diagnostics | Every epoch |
+| Test | **diabetes** (BMI → progression), **Anscombe's quartet** (four 11-row sets) | Final report only; never used for any choice | Once, at the end of the notebook |
+
+Validation and test datasets do not overlap, as in [1] ("We carefully selected datasets to be non-overlapping with our test datasets").
+
+Each dataset is evaluated over **fixed resamples**: 20 random 64-row subsets with a 20% query split (Anscombe: all 11 rows, 2 query rows), with fixed seeds. This gives each dataset dozens of scored cells, keeps the sets repeatable, and mirrors the paper's repeated splits ("10 repetitions, each with a different random seed and train–test split") [1].
 
 ## Chunks
 
-| # | Chunk | Files | Contents | Done when |
-| --- | --- | --- | --- | --- |
-| T1 | Training config and optimiser | `training/__init__.py`, `training/config.py`, `training/trainer.py` | `TrainConfig` dataclass (epochs, steps per epoch, batch size, learning rate, weight decay, warm-up fraction, gradient clip, bfloat16 on/off, seed, checkpoint folder); AdamW with weight decay off for LayerNorm weights and biases; linear warm-up then cosine decay | The learning-rate schedule plots as a short rise, then a smooth decay towards 0 |
-| T2 | Training step | `training/trainer.py` | `Trainer.train_epoch()`: fresh batch per step, bfloat16 autocast, gradient clipping at 1.0, logs total loss, NLL and cross-entropy | Loss falls over a short run on CUDA |
-| T3 | Validation and checkpoints | `training/trainer.py` | Fixed validation set (pre-drawn batches, fixed seed) evaluated each epoch: NLL, cross-entropy, RMSE in original units, ±1σ coverage (should be about 68%); save the best model with its configs; compare a Gaussian-only run (λ = 0) against λ = 1 | Validation metrics improve across epochs; the best checkpoint reloads and reproduces its metrics; the λ comparison shows whether the binned loss helps or hurts validation NLL |
-| T4 | Training notebook | `train_model.ipynb` | Build, train N epochs, plot training and validation curves, plot predictions against truth for a few tables | One complete run with plots |
-| T5 (optional) | Baseline and variety | `training/baseline.py` | Compare with a scikit-learn polynomial fit on each table's context rows; vary table size between batches | The model matches or beats the baseline on linear and quadratic tables |
+| # | Chunk | Files | Contents | Done when | Status |
+| --- | --- | --- | --- | --- | --- |
+| T1 | Training config and optimiser | `training/config.py`, `training/trainer.py` | `TrainConfig`; AdamW with weight decay off for LayerNorm weights and biases; linear warm-up then cosine decay [1] | Schedule plots as a short rise, then a smooth decay | Done |
+| T2 | Training step | `training/trainer.py` | `Trainer.train_epoch()`: fresh batch per step, bfloat16 autocast, gradient clipping, logs loss, NLL and cross-entropy | Loss falls over a short run on CUDA | Done |
+| T3 | Real datasets and helper | `datasets/`, `data/real_tables.py` | CSV copies of the four datasets; a very simple helper: `fetch_datasets()` (one-time download and save), `load_xy(name)`, `resampled_tables(x, y, n_splits, n_rows, query_frac, seed)` returning one `TableBatch` per dataset | Each dataset loads as a `TableBatch` with the expected shape and hidden `y` in the query rows | Not started |
+| T4 | Real-data validation and diagnostics | `training/evaluation.py`, `training/trainer.py`, `training/config.py` | `evaluate(model, tables)` shared by validation and test: per-dataset NLL (normalised units), R², ±1σ coverage, plus linear and quadratic baselines fitted on each table's context rows; `Trainer` takes `val_tables` in place of the synthetic set; `best.pt` chosen by mean validation NLL; the diagnostic gate below printed each epoch | Per-dataset metrics print each epoch; the gate prints one verdict; the best checkpoint reloads and reproduces its metrics | Not started |
+| T5 | Training notebook | `train_model.ipynb` | Fetch datasets once, build validation tables, train N epochs, plot training and validation curves, compare λ = 0 against λ = 1 | One complete run with plots and a λ verdict | Not started |
+| T6 | Test evaluation | `train_model.ipynb` (final section) | Load `best.pt`; run `evaluate` once on diabetes and Anscombe; compare with the baselines; plot predictions against truth | Test metrics reported once, beside the baselines | Not started |
+
+The test step lives only in the notebook, after training, so it cannot be run by accident during model selection.
+
+## Dataset folder and helper
+
+```
+datasets/
+  penguins.csv    mpg.csv    diabetes.csv    anscombe.csv
+data/
+  real_tables.py  # fetch_datasets(), load_xy(name), resampled_tables(...)
+```
+
+- `fetch_datasets()` runs once (it needs the network: `seaborn.load_dataset` for penguins, mpg and Anscombe; `sklearn.datasets.load_diabetes` is bundled) and writes the CSVs, so training never depends on the network.
+- `DATASETS` maps each name to its (X column, y column); missing rows are dropped.
+- The files are small (tens of kB). Check each dataset's licence before committing the CSVs; otherwise add `datasets/` to `.gitignore` and rely on `fetch_datasets()`.
+
+## Diagnostic gate
+
+After each epoch (and as a final summary), `fit()` prints one verdict, checked in this order. Thresholds are starting defaults in `TrainConfig`.
+
+| Condition | Printed verdict |
+| --- | --- |
+| Training NLL has not fallen at least 10% from epoch 1 | `Training is not progressing on the priors: check learning rate, data or model.` |
+| Training NLL is falling, but best validation NLL has not improved for 3 epochs, or is worse than at epoch 1 | `Learning on the priors is not transferring to real data: the priors may be unrepresentative.` |
+| Validation R² is below the better baseline on a dataset | `<dataset>: worse than a simple polynomial fit on the same context rows.` |
+| Validation coverage below 0.50 | `<dataset>: overconfident on real data (σ too small).` |
+| Validation coverage above 0.85 | `<dataset>: too cautious on real data (σ too large).` |
+| None of the above | `Learning on the priors is transferring to real data.` |
+
+## Metrics and scales
+
+The datasets have very different units (grams, miles per gallon, disease scores), so RMSE in original units cannot be averaged across them.
+
+- **Report per dataset**, then summarise, as in [1] ("We average the scores of all repetitions per dataset. Then, to average scores across datasets, we normalize per dataset").
+- **R²** (scale-free; one of the paper's regression metrics [1]) for accuracy, **NLL in normalised units** for accuracy plus honest uncertainty, **±1σ coverage** (≈ 0.68 when σ is honest) for calibration.
+- **Selection:** `best.pt` by mean validation NLL across the two validation datasets.
+- **Baselines:** linear and quadratic least-squares fits on each table's context rows. The model has learned to choose between and average over these two shapes, so matching the better baseline with coverage near 0.68 is a good result for this toy model.
 
 ## Defaults
 
@@ -30,29 +78,49 @@ There is no fixed dataset: every step draws new tables from the priors, so the m
 | Weight decay | 0.01 (not on LayerNorm weights or biases) |
 | Gradient clip | 1.0 (max norm) |
 | Precision | bfloat16 if `torch.cuda.is_bf16_supported()`, else float32 |
-| Validation | 20 fixed batches, seed 1234 |
-| Checkpoints | `checkpoints/`, added to `.gitignore` |
+| Real-data resamples | 20 per dataset, 64 rows, 20% queries, seed 1234 |
+| Checkpoints | `checkpoints/` (in `.gitignore`) |
 
 ## Two losses, one model
 
 Training minimises `total = nll + λ · ce` (λ = `binned_weight`).
 
-- **How the gradients combine:** by the chain rule, each head's own weights get gradient only from their own loss; the 6 shared layers get the sum, ∂nll/∂θ + λ · ∂ce/∂θ. Both losses target the same thing (the hidden `y`'s distribution), so their gradients mostly agree, and the extra loss often enriches the shared features (multi-task learning).
+- **How the gradients combine:** by the chain rule, each head's own weights get gradient only from their own loss; the 6 shared layers get the sum, ∂nll/∂θ + λ · ∂ce/∂θ. Both losses target the hidden `y`'s distribution, so their gradients mostly agree (multi-task learning).
 - **Scale imbalance:** `ce` starts near ln 64 ≈ 4.16, `nll` near 1.5, so at λ = 1 the binned loss dominates the shared layers early on.
-- **It may help:** cross-entropy has bounded, well-behaved gradients, while the NLL's gradients can spike when σ is small. A strong binned signal can shape the shared layers to represent the whole predictive distribution, which the Gaussian head can then read. TabPFN uses a binned output alone for regression. Whether it helps here is an empirical question.
-- **It may hurt:** the shared layers may favour the histogram, leaving the Gaussian head with less suitable features and a worse NLL than it would reach alone.
-- **How we check:** log `nll` and `ce` separately in training (T2) and validation (T3), and compare validation NLL for λ = 0 against λ = 1 (T3).
-- **Remedies if they compete, simplest first:** lower λ, or divide `ce` by ln 64 so both start on similar scales; schedule λ (high early, lower later); feed the binned head `x.detach()` so it reads the shared features without shaping them; automatic loss balancing (learned per-loss weights) only if those fall short.
+- **It may help:** cross-entropy has bounded, well-behaved gradients, while the NLL's can spike when σ is small. TabPFN uses a binned output alone for regression [1].
+- **It may hurt:** the shared layers may favour the histogram, leaving the Gaussian head a worse NLL than it would reach alone.
+- **How we check:** compare validation NLL for λ = 0 against λ = 1 (T5).
+- **Remedies, simplest first:** lower λ or divide `ce` by ln 64; schedule λ; feed the binned head `x.detach()`; automatic loss balancing only if those fall short.
 
 ## Pitfalls
 
-- **Fixed validation set:** new validation tables each epoch make the curves noisy and hard to compare.
-- **Calibration:** a low NLL with ±1σ coverage far from 68% means σ is miscalibrated; track both.
-- **Mixed precision:** keep the loss in float32; autocast does this for most loss operations.
-- **Learning rate:** if the loss spikes or turns NaN, lower the peak rate or lengthen the warm-up before changing the model.
-- **Prior limits:** a model trained only on one-feature linear and quadratic priors will look strong on those and generalise poorly elsewhere; multi-feature priors are in `TODO.md`.
-- **Checkpoint size:** about 6.5 MB each (1.6 M float32 parameters); keep only the best and the latest.
+- **Test discipline:** look at the test sets once, after all choices are made. Any choice informed by test results turns them into validation data.
+- **Validation is now a selection set:** after choosing `best.pt` on penguins and mpg, their scores are optimistic; report the test sets as the honest numbers.
+- **Out-of-range tables:** Anscombe's 11-row tables give about 9 context rows, against 32–57 in training; treat it as a stress test of table size as well as of outliers.
+- **Prior limits:** two one-feature priors with even (homoscedastic) Gaussian noise will miss outliers (Anscombe III), uneven noise (mpg) and shapes beyond quadratic.
+- **Calibration:** a good NLL with coverage far from 0.68 means σ is miscalibrated.
+- **Learning rate:** if the loss spikes or turns NaN, lower the peak rate or lengthen the warm-up. The paper chose its learning rate by "the lowest final training loss" [1].
+- **Checkpoint size:** about 6.5 MB each; keep only the best and the latest.
+
+## Citations to add in code
+
+Where the code follows the paper, add a short reference in the docstring, for example `Following Hollmann et al. (2025), Nature 637, 319–326.`
+
+| File | What follows [1] | Quote |
+| --- | --- | --- |
+| `model/layers.py` | Cell tokens and two-way attention | "assigns a separate representation to each cell in the table … each cell attending to the other features in its row … and then attending to the same feature across its column" |
+| `model/blocks.py` / `model/layers.py` | Query rows attend only to context rows | "our inter-sample attention does not allow the test samples to attend to each other but only to the training data" |
+| `model/embeddings.py` | Random column identity vectors | "a random vector of one-fourth the size of our embeddings through a learned linear layer" |
+| `model/prediction_heads.py` | Binned output | "a piece-wise constant output distribution" |
+| `training/trainer.py` | Warm-up and cosine schedule | "linear warmup and cosine annealing" |
+| `training/evaluation.py`, `data/real_tables.py` | Real development and test sets; repeated splits; per-dataset normalisation | quotes above |
+
+Dataset sources, to cite in `data/real_tables.py` (from memory; verify before committing): penguins (Horst, Hill and Gorman, `palmerpenguins`, 2020); mpg (Auto MPG, UCI Machine Learning Repository, Quinlan 1993); diabetes (Efron et al., *Annals of Statistics*, 2004, via scikit-learn); Anscombe (*The American Statistician*, 1973).
 
 ## Out of scope
 
-Hyperparameter search, multi-feature priors, real-table inference (scattered hidden rows) and evaluation on real datasets.
+Hyperparameter search, multi-feature priors, real-table inference with scattered hidden rows, and ensembling over column shuffles.
+
+## References
+
+[1] Hollmann, N., et al. (2025). Accurate predictions on small data with a tabular foundation model. *Nature* 637, 319–326. https://www.nature.com/articles/s41586-024-08328-6
