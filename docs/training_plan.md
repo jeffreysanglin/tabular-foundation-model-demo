@@ -34,6 +34,18 @@ Each dataset is evaluated over **fixed resamples**: 20 random 64-row subsets wit
 
 The test step lives only in the notebook, after training, so it cannot be run by accident during model selection.
 
+### TabPFN 2023 [2] vs 2025 [1], by chunk
+
+Our references and quotes are from the 2025 paper [1]. Where the original 2023 paper [2] differs, it is noted below; the full comparison is in `docs/tabpfn_versions.md`.
+
+- **T1:** both papers use Adam with linear warm-up and cosine annealing, and pick the learning rate by "the lowest final training loss". Candidate rates differ: {0.001, 0.0003, 0.0001} in [2], the range [0.0001, 0.0005] in [1]. Our 3e-4 sits inside both.
+- **T2:** scale differs greatly: [2] trained on about 9.2 M datasets (18,000 steps × 512) in 20 hours; [1] on about 130 M datasets in about 2 weeks, both on 8 RTX 2080 Ti GPUs. Our 10,000 steps × 64 tables is about 0.64 M tables. [2] split each synthetic table into context and held-out rows "uniformly at random", as our generator does; [1] held out a fixed 128 rows.
+- **R1:** read [1] for everything we cite; read [2] only for the history above. The ICLR PDF's appendices (C.2.1, E.1–E.3) hold the 2023 details quoted in `docs/tabpfn_versions.md`.
+- **T3:** both papers keep real development data separate from test data: a "meta-validation set" of 150 OpenML datasets in [2], "development datasets" in [1]. Neither uses penguins, mpg, diabetes or Anscombe; those are our choices.
+- **T4:** [2] is classification only (ROC AUC, accuracy), so our regression metrics (R², RMSE, normalised per dataset) follow [1]. [2] states it uses "only training samples for calculating z-statistics", as `ContextNormaliser` does with context rows; [1] applies "z-score normalization" at inference and inverts it for predictions. Both also apply power transforms, which we skip.
+- **T5:** the binned output and the λ comparison have no counterpart in [2], which had no regression output. [1] uses a binned output alone, with 5,000 quantile-based bins and half-normal tails; ours has 64 uniform bins beside a Gaussian head.
+- **T6:** test protocols differ: 18 OpenML-CC18 datasets with 5 splits in [2]; the AutoML Benchmark and OpenML-CTR23 with 10 repetitions of 90/10 splits in [1]. Our fixed resamples follow [1].
+
 ## Dataset folder and helper
 
 ```
@@ -125,3 +137,5 @@ Hyperparameter search, multi-feature priors, real-table inference with scattered
 ## References
 
 [1] Hollmann, N., et al. (2025). Accurate predictions on small data with a tabular foundation model. *Nature* 637, 319–326. https://www.nature.com/articles/s41586-024-08328-6
+
+[2] Hollmann, N., Müller, S., Eggensperger, K. and Hutter, F. (2023). TabPFN: A Transformer That Solves Small Tabular Classification Problems in a Second. *ICLR 2023*. https://arxiv.org/abs/2207.01848
