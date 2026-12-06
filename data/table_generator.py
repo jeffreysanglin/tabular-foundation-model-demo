@@ -12,13 +12,13 @@ from .prior_generator import LinearPrior, QuadraticPrior, log_uniform
 
 @dataclass
 class TableBatch:
-    """A batch of B tables, each with n rows and d columns.
+    """A batch of B tables, each with n rows and n_cols columns.
 
     Rows [0, n_context) are context rows; the remaining rows are query rows.
     """
-    inputs: torch.Tensor                 # [B, n, d] float32; hidden cells set to 0
-    hidden_mask: torch.Tensor            # [B, n, d] bool; True where a cell is hidden
-    targets: torch.Tensor                # [B, n, d] float32; true values, including hidden cells
+    inputs: torch.Tensor                 # [B, n, n_cols] float32; hidden cells set to 0
+    hidden_mask: torch.Tensor            # [B, n, n_cols] bool; True where a cell is hidden
+    targets: torch.Tensor                # [B, n, n_cols] float32; true values, including hidden cells
     n_context: int                       # Number of context rows
     prior_names: list                    # List of priors to use.
 

@@ -9,8 +9,8 @@ class ContextNormaliser:
     def __init__(self, clip_sd=5.0, eps=1e-6):
         self.clip_sd = clip_sd
         self.eps = eps
-        self.mean = None    # [B, 1, d] after fit
-        self.std = None     # [B, 1, d] after fit
+        self.mean = None    # [B, 1, n_cols] after fit
+        self.std = None     # [B, 1, n_cols] after fit
 
     def fit(self, values, hidden_mask, n_context):
         """Compute per-table, per-column mean and SD from rows [0, n_context), ignoring hidden cells."""
@@ -48,9 +48,9 @@ class ValueEmbedding(nn.Module):
         self.proj = nn.Linear(2, config.d_model)
 
     def forward(self, z, hidden_mask):
-        """z, hidden_mask: [B, n, d]. Returns [B, n, d, d_model]."""
+        """z, hidden_mask: [B, n, n_cols]. Returns [B, n, n_cols, d_model]."""
         z = z.masked_fill(hidden_mask, 0.0)                         # hidden cells carry no value
-        features = torch.stack([z, hidden_mask.float()], dim=-1)    # [B, n, d, 2]: value, is_hidden
+        features = torch.stack([z, hidden_mask.float()], dim=-1)    # [B, n, n_cols, 2]: value, is_hidden
         return self.proj(features)
 
 
@@ -62,11 +62,11 @@ class ColumnIdentityEmbedding(nn.Module):
         self.col_id_dim = config.col_id_dim
         self.proj = nn.Linear(config.col_id_dim, config.d_model)    # learned; the random ids are not
 
-    def forward(self, B, d, device, generator=None):
-        """Returns [B, 1, d, d_model]: one tag per table and column, shared by every row.
+    def forward(self, B, n_cols, device, generator=None):
+        """Returns [B, 1, n_cols, d_model]: one tag per table and column, shared by every row.
         Where: 
         - B = batch size
-        - d = n elements in key vectors per token.
+        - n_cols = number of columns in each table.
         """
-        ids = torch.randn(B, d, self.col_id_dim, device=device, generator=generator)   # new draw each call
+        ids = torch.randn(B, n_cols, self.col_id_dim, device=device, generator=generator)   # new draw each call
         return self.proj(ids).unsqueeze(1)                                             # add a row axis of size 1

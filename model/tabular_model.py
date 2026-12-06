@@ -23,14 +23,14 @@ class TabularModel(nn.Module):
         # Look at each columns typical value and std for context rows.
         normaliser = ContextNormaliser(self.config.clip_sd).fit(batch.inputs, batch.hidden_mask, batch.n_context)
         # Put every column on the same scale - "How many std's from col's mean?" Extremes capped at +-5
-        z = normaliser.transform(batch.inputs)                             # [B, n, d]
-        B, n, d = z.shape
+        z = normaliser.transform(batch.inputs)                             # [B, n, n_cols]
+        B, n, n_cols = z.shape
         # Turn batch into embeddings and mark as hidden if masked.
         # Add together with a column identity embedding.
-        x = self.value_embedding(z, batch.hidden_mask) + self.column_identity(B, d, z.device, generator)
+        x = self.value_embedding(z, batch.hidden_mask) + self.column_identity(B, n_cols, z.device, generator)
         # Perform the attention layers
         for layer in self.layers:                                          # 6 two-axis layers
-            x = layer(x, batch.n_context)                                  # [B, n, d, D] throughout
+            x = layer(x, batch.n_context)                                  # [B, n, n_cols, D] throughout
         # Create our outputs (still normalized).
         outputs = {name: head(x) for name, head in self.output_heads.items()}
         return outputs, normaliser
@@ -44,6 +44,6 @@ class TabularModel(nn.Module):
 
     @torch.no_grad()
     def predict(self, batch, generator=None):
-        """Mean and SD for every cell in original units, each [B, n, d]; only hidden cells are meaningful."""
+        """Mean and SD for every cell in original units, each [B, n, n_cols]; only hidden cells are meaningful."""
         outputs, normaliser = self(batch, generator)
         return gaussian_to_original_units(*outputs["gaussian"], normaliser)
