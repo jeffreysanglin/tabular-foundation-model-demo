@@ -35,6 +35,14 @@ def build_scheduler(optimizer, config):
     return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_factor)
 
 
+def load_model(path, device):
+    """Rebuild a TabularModel from a checkpoint; returns the model and the checkpoint contents."""
+    checkpoint = torch.load(path, map_location=device)
+    model = TabularModel(ModelConfig(**checkpoint["model_config"])).to(device)
+    model.load_state_dict(checkpoint["model"])
+    return model, checkpoint
+
+
 class Trainer:
     """Train a TabularModel on freshly drawn synthetic tables."""
 
@@ -125,10 +133,3 @@ class Trainer:
         steps = [self.train_step() for _ in range(self.config.steps_per_epoch)]
         self.history.extend(steps)
         return {metric: sum(step[metric] for step in steps) / len(steps) for metric in steps[0]}
-
-    def load_model(path, device):
-        """Rebuild a TabularModel from a checkpoint; returns the model and the checkpoint contents."""
-        checkpoint = torch.load(path, map_location=device)
-        model = TabularModel(ModelConfig(**checkpoint["model_config"])).to(device)
-        model.load_state_dict(checkpoint["model"])
-        return model, checkpoint

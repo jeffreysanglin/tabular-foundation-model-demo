@@ -6,6 +6,7 @@ from .embeddings import ColumnIdentityEmbedding, ContextNormaliser, ValueEmbeddi
 from .prediction_heads import (
     BinnedHead,
     GaussianHead,
+    binned_ce,
     gaussian_nll,
     gaussian_to_original_units,
 )
@@ -55,7 +56,7 @@ class TabularModel(nn.Module):
             res = (total, {"nll": nll, "ce": ce})
         else:
             res = total
-        return  res
+        return res
 
     @torch.no_grad()
     def predict(self, batch, generator=None):
