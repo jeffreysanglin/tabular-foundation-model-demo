@@ -43,9 +43,9 @@ class TabularModel(nn.Module):
         outputs = {name: head(x) for name, head in self.prediction_heads.items()}
         return outputs, normaliser
 
-    def loss(self, batch, return_parts=False):
+    def loss(self, batch, return_parts=False, generator=None):
         """Training loss on the hidden cells: Gaussian NLL + λ · binned cross-entropy, in normalised units."""
-        outputs, normaliser = self(batch)
+        outputs, normaliser = self(batch, generator)
         target_z = normaliser.transform(batch.targets, clip=False)
         nll = gaussian_nll(*outputs["gaussian"], target_z, batch.hidden_mask)
         bin_idx = self.prediction_heads["binned"].bin_index(target_z)
