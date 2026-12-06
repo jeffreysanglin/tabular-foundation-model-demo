@@ -19,7 +19,7 @@ class GaussianHead(nn.Module):
         )
 
     def forward(self, x):
-        """x: [B, n, d, D]. Returns mean and log_var, each [B, n, d]."""
+        """x: [B, n, n_cols, D]. Returns mean and log_var, each [B, n, n_cols]."""
         mean, raw_log_var = self.mlp(x).unbind(dim=-1) #unbind "un" stacks the tensor.
         return mean, self._soft_clamp(raw_log_var)
 
@@ -36,10 +36,10 @@ def gaussian_nll(mean, log_var, target, hidden_mask):
     Penalizes confident and wrong predictions most: a small sigma with a mean far from the target.
 
     Args:
-        mean:        [B, n, d] predicted mean for every cell.
-        log_var:     [B, n, d] predicted log-variance (log sigma^2) for every cell.
-        target:      [B, n, d] true values, normalised with the context statistics (not clipped).
-        hidden_mask: [B, n, d] bool; True for the cells the loss is scored on.
+        mean:        [B, n, n_cols] predicted mean for every cell.
+        log_var:     [B, n, n_cols] predicted log-variance (log sigma^2) for every cell.
+        target:      [B, n, n_cols] true values, normalised with the context statistics (not clipped).
+        hidden_mask: [B, n, n_cols] bool; True for the cells the loss is scored on.
 
     Returns:
         Scalar tensor: the mean of nll over the hidden cells.

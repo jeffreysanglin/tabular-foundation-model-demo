@@ -19,17 +19,17 @@ class TwoAxisLayer(nn.Module):
         self.feed_forward = FeedForward(config)
 
     def forward(self, x, n_context):
-        """x: [B, n, d, D] (tables, rows, columns, width). Returns the same shape."""
-        B, n, d, D = x.shape
+        """x: [B, n, n_cols, D] (tables, rows, columns, width). Returns the same shape."""
+        B, n, n_cols, D = x.shape
 
-        # 1. Across features: one group per row  -> [B*n, d, D]
-        x = self.across_features(x.reshape(B * n, d, D)).reshape(B, n, d, D)
+        # 1. Across features: one group per row  -> [B*n, n_cols, D]
+        x = self.across_features(x.reshape(B * n, n_cols, D)).reshape(B, n, n_cols, D)
 
-        # 2. Across rows: one group per column  -> [B*d, n, D]
+        # 2. Across rows: one group per column  -> [B*n_cols, n, D]
         #    Queries are all n rows; keys and values are the first n_context rows.
-        x = x.transpose(1, 2).reshape(B * d, n, D)
+        x = x.transpose(1, 2).reshape(B * n_cols, n, D)
         x = self.across_rows(x, n_kv=n_context)
-        x = x.reshape(B, d, n, D).transpose(1, 2)    # back to [B, n, d, D]
+        x = x.reshape(B, n_cols, n, D).transpose(1, 2)    # back to [B, n, n_cols, D]
 
         # 3. Feed-forward on every cell
         return self.feed_forward(x)
