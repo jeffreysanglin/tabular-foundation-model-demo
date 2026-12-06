@@ -16,7 +16,7 @@ class TabularModel(nn.Module):
         self.value_embedding = ValueEmbedding(config)
         self.column_identity = ColumnIdentityEmbedding(config)
         self.layers = nn.ModuleList(TwoAxisLayer(config) for _ in range(config.n_layers))
-        self.heads = nn.ModuleDict({"gaussian": GaussianHead(config)})      # chunk 8 adds "binned"
+        self.prediction_heads = nn.ModuleDict({"gaussian": GaussianHead(config)})      # chunk 8 adds "binned"
 
     def forward(self, batch, generator=None):
         """Returns each head's output (normalised units) and the normaliser fitted to this batch."""
@@ -32,7 +32,7 @@ class TabularModel(nn.Module):
         for layer in self.layers:                                          # 6 two-axis layers
             x = layer(x, batch.n_context)                                  # [B, n, d, D] throughout
         # Create our outputs (still normalized).
-        outputs = {name: head(x) for name, head in self.heads.items()}
+        outputs = {name: head(x) for name, head in self.output_heads.items()}
         return outputs, normaliser
 
     def loss(self, batch):

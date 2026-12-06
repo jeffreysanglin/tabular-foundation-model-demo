@@ -24,7 +24,7 @@ class ContextNormaliser:
         self.mean = (ctx * visible).sum(dim=1, keepdim=True) / count
         # Get the variance
         var = (((ctx - self.mean) * visible) ** 2).sum(dim=1, keepdim=True) / count
-        # Convert to std and add eps to var to avoid 0-division.
+        # Convert to std and add eps to std to avoid 0-division.
         self.std = var.sqrt() + self.eps
         return self
 
