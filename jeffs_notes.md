@@ -269,6 +269,21 @@
 > "The data is normalised multiple times; do we ever de-normalise the LayerNorms?"
 > No: only the table's real units need restoring; LayerNorm's scale is absorbed by the learned weights.
 
+## Validation
+- **Where it sits:** `fit()` runs `train_epoch()` (changes the weights), then `validate()` (forward pass only, weights untouched), logs both, and saves `best.pt` when validation loss is lowest.
+- **Not for overfitting here:** every training batch is new, so the training loss is already an honest estimate on unseen tables from the priors.
+- **Why keep it anyway:** a repeatable baseline (the same 1,280 tables and column tags every epoch), a snapshot of the current weights rather than an epoch-long average, extra metrics (RMSE, ±1σ coverage, ideally ≈ 0.68), checkpoint selection, and fair comparisons between runs (λ = 0 vs 1). It costs about 2–4% of training compute.
+- **What TabPFN does** (Hollmann et al., 2025): picks the learning rate by the lowest final *training* loss; tunes the prior and inference settings on a development set of *real* datasets; evaluates on separate real benchmarks. Its "fixed validation set size of 128" means held-out rows inside each synthetic table (our query rows), not a separate dataset.
+- **The check that matters for a synthetic-data model:** tables unlike the training draws (bigger tables, other noise levels, an unseen prior, real data), which the training loss can never measure.
+
+> [!NOTE]
+> "Why do we need validation when our data is synthetic? Can't we just keep training on new synthetic data?"
+> We can, and the training loss is a fair measure; validation adds a repeatable baseline, calibration metrics and fair run comparisons.
+
+> [!NOTE]
+> "So it still provides a baseline on a repeatable set."
+> Yes, and TabPFN's real counterpart is a development set of real datasets.
+
 # For the presentation
 
 ## Two-axis layers
@@ -285,3 +300,8 @@
 - **Point:** each column gets a random vector, redrawn every pass and added to all its cells, so the model can tell columns apart.
 - **Why it matters:** it works like a name tag, not a position: the model cannot learn anything from column order, so it generalises to tables with any column order.
 - **Visual:** two columns with different coloured tags, then the same table with the columns swapped and the predictions unchanged.
+
+## Validating a model trained on synthetic data
+- **Point:** with fresh synthetic tables every step, the model cannot memorise its training data, so validation is not about overfitting; it is a fixed, repeatable yardstick plus calibration checks.
+- **Why it matters:** the real risk is a mismatch between the priors and real data. TabPFN picks its learning rate by training loss, tunes on a development set of real datasets, and reports on separate real benchmarks.
+- **Visual:** training and validation curves falling together, beside a small table of real datasets with the model's error and ±1σ coverage next to a simple polynomial baseline.
