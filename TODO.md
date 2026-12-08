@@ -2,7 +2,8 @@
 
 ## Data
 
-- [ ] Multi-feature priors: tables with k feature columns plus `y`.
+- [x] Multi-feature priors: tables with k feature columns plus `y`.
+  - **Moved into the implementation plan:** `docs/training_plan.md`, chunk T3 (causal-graph prior with 1–4 X columns per batch), which replaces the approach sketched below.
   - `draw_X` returns shape `(n_rows, k)`, each column with its own centre and spread.
   - `LinearPrior` uses a weight vector of shape `(k,)`: `X @ m + b`.
   - `QuadraticPrior` standardises each column; decide between per-feature squared terms and pairwise interactions.
@@ -12,7 +13,7 @@
 ## Training
 
 - [ ] Hide random feature cells during training, not only `y` in the query rows, so the model learns to fill in any column (the README's imputation goal).
-  - Needs priors with more than one feature column.
+  - Needs priors with more than one feature column (planned in `docs/training_plan.md`, chunk T3).
   - Pair it with a binned output head: predicting `X` from `y` can have more than one valid answer (for example, a quadratic), which a single Gaussian cannot represent.
 
 ## Time-series support
