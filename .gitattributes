@@ -1,0 +1,4 @@
+# Binary files: never diff, merge or convert line endings
+*.pdf binary
+*.png binary
+*.pt  binary
