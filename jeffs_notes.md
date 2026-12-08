@@ -284,6 +284,59 @@
 > "So it still provides a baseline on a repeatable set."
 > Yes, and TabPFN's real counterpart is a development set of real datasets.
 
+# 2026-12-08: Priors and causal graphs
+
+## The two TabPFN papers
+- Every quote in our plans and notes is from the 2025 *Nature* paper; `docs/tabpfn_versions.md` compares it with the 2023 ICLR paper.
+- Our architecture follows 2025 (cell tokens, two-way attention, column tags, binned output); our random context split is closer to 2023; our prior was simpler than both until the DAG prior.
+- Neither paper had linear or quadratic families. 2023 mixed random causal graphs ("random affine mappings followed by an activation") with Bayesian neural networks; 2025 uses causal graphs whose edges are small networks, discretisation and decision trees, with noise at each edge.
+- The official code (GitHub and the Zenodo archive) is inference-only: the 2025 prior generator is not published. The 2023 prior is in the `v1.0.0` release (`tabpfn/priors/mlp.py`): a sparse random MLP whose hidden units are the graph's nodes. TabICL's open prior (`soda-inria/tabicl`) is the closest analogue to the 2025 description.
+
+## Closed forms and full distributions
+- A closed-form solution is a formula you can compute directly (least squares, a Gaussian process). Averaging over random graphs, functions and noise has no formula; a PFN only needs to sample datasets from the prior, and training teaches it to approximate the Bayes-optimal answer.
+- The binned head makes a two-peaked prediction representable; the prior must contain such cases for it to be learned. Example: a reversed square (X ≈ y²), where X = 4 fits y = ±2.
+- "Piece-wise constant (Riemann)": an MLP maps the hidden `y` cell's vector to one probability per bin; with the fixed bin borders, that vector is a histogram-shaped density, flat within each bin.
+- A full distribution is what makes sampling possible: generating data, filling gaps with realistic variation, density estimation.
+
+## Causal-graph (DAG) prior
+- **Graph (TabICL's Cauchy sampler):** each node gets a random parent score and child score; an edge i → j (i < j) appears with probability sigmoid(offset + parent score of i + child score of j). Each pair gets its own random draw. Heavy-tailed scores give hubs, sparse regions and unconnected nodes.
+- **A node can have many parents and many children;** a high parent score alone does not guarantee an edge, because the child's score counts too.
+- **From graph to numbers:** each node is a column, one value per row. Roots get noise; every other node, in order, gets a weighted sum of its parents plus a bias, a random activation, rescaling and per-row noise. Weights, bias and activation are drawn once per table; noise is drawn per row; rows are independent samples of one hidden rule.
+- **X and `y`:** random nodes become the X columns and `y`; graphs where they share no ancestor are redrawn (TabICL). The same graph can give a forward, reversed, shared-cause or unrelated X.
+- **Why it covers varied functions:** composing random functions along paths gives an enormous family of shapes; long paths act like deep networks. Weights, biases and activations can approximate almost any continuous function, and linear and quadratic are just the 2-node identity and square cases.
+- **Limit:** "arbitrary" means anything the prior can generate; shapes it never produces (steps, outliers, categories in our version) stay hard.
+
+## Plan decisions (`docs/training_plan.md`)
+- The DAG prior is now T3, the next chunk and the main training prior; linear and quadratic priors stay for illustration only.
+- Tables get 1–4 X columns, the same within a batch; real datasets and baselines use several columns too.
+- T8 is a class demonstration notebook covering prior generation, the causal graph, column tags and two-axis attention; a bimodal example is tentative on T3.
+
+## My learnings
+
+> [!NOTE]
+> "So the binned head is what enables the bimodal prediction?"
+> It makes two peaks representable; the prior has to contain such cases for the model to learn them.
+
+> [!NOTE]
+> "The predicted y distribution is the entire vector output for a y cell's bins?"
+> Yes: one hidden cell, one vector of bin probabilities, one distribution.
+
+> [!NOTE]
+> "That's partially why it can generate synthetic datasets and fill in gaps without closed-form solutions."
+> Partly: the full distribution enables sampling; learning without a formula comes from the prior and in-context learning.
+
+> [!NOTE]
+> "The dice roll for 1 parenting 6 is different from 2 parenting 6?"
+> Yes: every pair gets its own independent draw against its own probability.
+
+> [!NOTE]
+> "They use weights, bias and activation because those can approximate any function, linear or not."
+> Yes: the universal-approximation idea, used here to generate a broad distribution of functions rather than fit one.
+
+> [!NOTE]
+> "With the DAG prior, we should be able to randomly select columns."
+> Yes: pick k feature nodes instead of one; the model already handles any number of columns.
+
 # For the presentation
 
 ## Two-axis layers
