@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-06
 
-Train `TabularModel` on freshly drawn synthetic tables, select checkpoints on a small development set of **real** tables, and report once on separate real **test** tables, following the protocol of Hollmann et al. (2025) [1]. The logic lives in a `training/` package and a small `data/real_tables.py` helper; `train_model.ipynb` at the repo root drives training and, at the end, the test evaluation. This plan follows `docs/neural_net_plan.md`; `docs/implementation_plan.md` remains the record.
+Train `TabularModel` on freshly drawn synthetic tables, select checkpoints on a small development set of **real** tables, and report once on separate real **test** tables, following the protocol of Hollmann et al. (2025) [1]. The logic lives in a `training/` package and a small `data/real_datasets.py` helper; `train_model.ipynb` at the repo root drives training and, at the end, the test evaluation. This plan follows `docs/neural_net_plan.md`; `docs/implementation_plan.md` remains the record.
 
 ## What an epoch means here
 
@@ -27,7 +27,7 @@ Each dataset is evaluated over **fixed resamples**: 20 random 64-row subsets wit
 | T1 | Training config and optimiser | `training/config.py`, `training/trainer.py` | `TrainConfig`; AdamW with weight decay off for LayerNorm weights and biases; linear warm-up then cosine decay [1] | Schedule plots as a short rise, then a smooth decay | Done |
 | T2 | Training step | `training/trainer.py` | `Trainer.train_epoch()`: fresh batch per step, bfloat16 autocast, gradient clipping, logs loss, NLL and cross-entropy | Loss falls over a short run on CUDA | Done |
 | R1 | Citation review and reading (Jeff) | `docs/training_plan.md`, `docs/neural_net_plan.md`, `jeffs_notes.md` | Read the 2025 *Nature* article [1]; check every quote in "Citations to add in code" against it and note its section; confirm each claim attributed to the paper in the plans and notes; verify the dataset sources and licences; then add the docstring citations in code | Every citation is confirmed or corrected, with its section noted; dataset licences are checked before the CSVs are committed | Not started |
-| T3 | Real datasets and helper | `datasets/`, `data/real_tables.py` | CSV copies of the four datasets; a very simple helper: `fetch_datasets()` (one-time download and save), `load_xy(name)`, `resampled_tables(x, y, n_splits, n_rows, query_frac, seed)` returning one `TableBatch` per dataset | Each dataset loads as a `TableBatch` with the expected shape and hidden `y` in the query rows | Not started |
+| T3 | Real datasets and helper | `datasets/`, `data/real_datasets.py` | CSV copies of the four datasets; a very simple helper: `fetch_datasets()` (one-time download and save), `load_xy(name)`, `resampled_tables(x, y, n_splits, n_rows, query_frac, seed)` returning one `TableBatch` per dataset | Each dataset loads as a `TableBatch` with the expected shape and hidden `y` in the query rows | Not started |
 | T4 | Real-data validation and diagnostics | `training/evaluation.py`, `training/trainer.py`, `training/config.py` | `evaluate(model, tables)` shared by validation and test: per-dataset NLL (normalised units), R², ±1σ coverage, plus linear and quadratic baselines fitted on each table's context rows; `Trainer` takes `val_tables` in place of the synthetic set; `best.pt` chosen by mean validation NLL; the diagnostic gate below printed each epoch | Per-dataset metrics print each epoch; the gate prints one verdict; the best checkpoint reloads and reproduces its metrics | Not started |
 | T5 | Training notebook | `train_model.ipynb` | Fetch datasets once, build validation tables, train N epochs, plot training and validation curves, compare λ = 0 against λ = 1 | One complete run with plots and a λ verdict | Not started |
 | T6 | Test evaluation | `train_model.ipynb` (final section) | Load `best.pt`; run `evaluate` once on diabetes and Anscombe; compare with the baselines; plot predictions against truth | Test metrics reported once, beside the baselines | Not started |
@@ -52,7 +52,7 @@ Our references and quotes are from the 2025 paper [1]. Where the original 2023 p
 datasets/
   penguins.csv    mpg.csv    diabetes.csv    anscombe.csv
 data/
-  real_tables.py  # fetch_datasets(), load_xy(name), resampled_tables(...)
+  real_datasets.py  # fetch_datasets(), load_xy(name), resampled_tables(...)
 ```
 
 - `fetch_datasets()` runs once (it needs the network: `seaborn.load_dataset` for penguins, mpg and Anscombe; `sklearn.datasets.load_diabetes` is bundled) and writes the CSVs, so training never depends on the network.
@@ -126,9 +126,9 @@ Where the code follows the paper, add a short reference in the docstring, for ex
 | `model/embeddings.py` | Random column identity vectors | "a random vector of one-fourth the size of our embeddings through a learned linear layer" |
 | `model/prediction_heads.py` | Binned output | "a piece-wise constant output distribution" |
 | `training/trainer.py` | Warm-up and cosine schedule | "linear warmup and cosine annealing" |
-| `training/evaluation.py`, `data/real_tables.py` | Real development and test sets; repeated splits; per-dataset normalisation | quotes above |
+| `training/evaluation.py`, `data/real_datasets.py` | Real development and test sets; repeated splits; per-dataset normalisation | quotes above |
 
-Dataset sources, to cite in `data/real_tables.py` (from memory; verify before committing): penguins (Horst, Hill and Gorman, `palmerpenguins`, 2020); mpg (Auto MPG, UCI Machine Learning Repository, Quinlan 1993); diabetes (Efron et al., *Annals of Statistics*, 2004, via scikit-learn); Anscombe (*The American Statistician*, 1973).
+Dataset sources, to cite in `data/real_datasets.py` (from memory; verify before committing): penguins (Horst, Hill and Gorman, `palmerpenguins`, 2020); mpg (Auto MPG, UCI Machine Learning Repository, Quinlan 1993); diabetes (Efron et al., *Annals of Statistics*, 2004, via scikit-learn); Anscombe (*The American Statistician*, 1973).
 
 ## Out of scope
 
