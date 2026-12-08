@@ -12,7 +12,7 @@ There is no fixed training dataset: every step draws new tables from the priors,
 
 | Role | Data | Used for | Used when |
 | --- | --- | --- | --- |
-| Training | Synthetic tables from `LinearPrior` and `QuadraticPrior` | Weight updates; training loss tracks learning on the priors | Every step |
+| Training | Synthetic tables from `LinearPrior` and `QuadraticPrior` (from T6, also `CausalGraphPrior`) | Weight updates; training loss tracks learning on the priors | Every step |
 | Validation (development) | **penguins** (flipper length → body mass), **mpg** (horsepower → mpg) | Choosing `best.pt`, comparing runs (λ = 0 vs 1, learning rates), transfer diagnostics | Every epoch |
 | Test | **diabetes** (BMI → progression), **Anscombe's quartet** (four 11-row sets) | Final report only; never used for any choice | Once, at the end of the notebook |
 
@@ -30,9 +30,11 @@ Each dataset is evaluated over **fixed resamples**: 20 random 64-row subsets wit
 | T3 | Real datasets and helper | `datasets/`, `data/real_datasets.py` | CSV copies of the four datasets; a very simple helper: `fetch_datasets()` (one-time download and save), `load_xy(name)`, `resampled_tables(x, y, n_splits, n_rows, query_frac, seed)` returning one `TableBatch` per dataset | Each dataset loads as a `TableBatch` with the expected shape and hidden `y` in the query rows | Not started |
 | T4 | Real-data validation and diagnostics | `training/evaluation.py`, `training/trainer.py`, `training/config.py` | `evaluate(model, tables)` shared by validation and test: per-dataset NLL (normalised units), R², ±1σ coverage, plus linear and quadratic baselines fitted on each table's context rows; `Trainer` takes `val_tables` in place of the synthetic set; `best.pt` chosen by mean validation NLL; the diagnostic gate below printed each epoch | Per-dataset metrics print each epoch; the gate prints one verdict; the best checkpoint reloads and reproduces its metrics | Not started |
 | T5 | Training notebook | `train_model.ipynb` | Fetch datasets once, build validation tables, train N epochs, plot training and validation curves, compare λ = 0 against λ = 1 | One complete run with plots and a λ verdict | Not started |
-| T6 | Test evaluation | `train_model.ipynb` (final section) | Load `best.pt`; run `evaluate` once on diabetes and Anscombe; compare with the baselines; plot predictions against truth | Test metrics reported once, beside the baselines | Not started |
+| T6 | Causal-graph prior (toy) | `data/prior_generator.py`, `data/table_generator.py` | `CausalGraphPrior`: a small random DAG (3–8 nodes); root nodes get standard normal noise; each other node is a weighted sum of its parents, a random activation (identity, tanh, ReLU, sine, square), rescaling to SD 1 and Gaussian noise; one feature node and one target node become X and `y`. `sample_table` also accepts a fixed graph and fixed activations, for demonstrations (used in T8). `draw_table` takes X and `y` from priors that have `sample_table`. Retrain with all three priors and compare on the validation sets | A 2-node graph with identity or square reproduces our linear and quadratic shapes; validation NLL with the graph prior is compared against without it, and the choice is made before T7 | Not started |
+| T7 | Test evaluation | `train_model.ipynb` (final section) | Load `best.pt`; run `evaluate` once on diabetes and Anscombe; compare with the baselines; plot predictions against truth | Test metrics reported once, beside the baselines | Not started |
+| T8 | Class demonstration notebook | `tabular_model_demo.ipynb` (repo root) | One notebook, short explanations, one section per core concept: (1) **prior generation**: linear and quadratic tables, with context and query rows marked; (2) **causal graph**: fixed graphs producing a line (identity), a parabola (square), a wave (sine), a saturating S-curve (tanh chain), a reversed direction and an unconnected X, then random draws; plus, tentatively (only if T6 is completed and its prior includes reversed squares), a **bimodal** case: a reversed square (y → X with square, so X ≈ y²), where each X has two plausible `y` values, ±√X; (3) **column identity embedding**: the random tags as a heat strip, redrawn each pass, and swapping columns only swaps the outputs; (4) **two-axis attention**: attention weights recomputed from one layer's projections and shown as heat maps, across features within a row and across rows within a column, with query rows seeing context rows only; (5) **trained model** (when a checkpoint exists): predictions with ±σ on a synthetic and a validation table; if the bimodal case exists (tentative, depends on T6), the binned head's predictive histogram on that table for one query shows two peaks where the Gaussian head can show only one wide bump | Runs top to bottom on CPU in a few minutes; section 5 is skipped with a message if no checkpoint is found; uses no test data | Not started |
 
-The test step lives only in the notebook, after training, so it cannot be run by accident during model selection.
+The test step (T7) lives only in the notebook, after training and after the T6 prior choice, so it cannot be run by accident during model selection. T8, the class demonstration notebook, can start once T6 exists; its trained-model section needs a checkpoint from T5, and it never touches the test sets.
 
 ### TabPFN 2023 [2] vs 2025 [1], by chunk
 
@@ -44,7 +46,8 @@ Our references and quotes are from the 2025 paper [1]. Where the original 2023 p
 - **T3:** both papers keep real development data separate from test data: a "meta-validation set" of 150 OpenML datasets in [2], "development datasets" in [1]. Neither uses penguins, mpg, diabetes or Anscombe; those are our choices.
 - **T4:** [2] is classification only (ROC AUC, accuracy), so our regression metrics (R², RMSE, normalised per dataset) follow [1]. [2] states it uses "only training samples for calculating z-statistics", as `ContextNormaliser` does with context rows; [1] applies "z-score normalization" at inference and inverts it for predictions. Both also apply power transforms, which we skip.
 - **T5:** the binned output and the λ comparison have no counterpart in [2], which had no regression output. [1] uses a binned output alone, with 5,000 quantile-based bins and half-normal tails; ours has 64 uniform bins beside a Gaussian head.
-- **T6:** test protocols differ: 18 OpenML-CC18 datasets with 5 splits in [2]; the AutoML Benchmark and OpenML-CTR23 with 10 repetitions of 90/10 splits in [1]. Our fixed resamples follow [1].
+- **T6:** neither paper has separate linear or quadratic priors. [2] mixed random causal graphs ("random affine mappings followed by an activation", activations from {Tanh, Leaky ReLU, ELU, Identity}) with Bayesian neural networks, half the datasets each. [1] uses causal graphs only, with edges that are small networks (activations including "identity … sine … squaring" and more), discretisation and decision trees, and "Gaussian noise" at each edge. Our toy keeps [1]'s structure at a tiny scale: scalar nodes, five activations, no discretisation or trees.
+- **T7:** test protocols differ: 18 OpenML-CC18 datasets with 5 splits in [2]; the AutoML Benchmark and OpenML-CTR23 with 10 repetitions of 90/10 splits in [1]. Our fixed resamples follow [1].
 
 ## Dataset folder and helper
 
@@ -110,7 +113,7 @@ Training minimises `total = nll + λ · ce` (λ = `binned_weight`).
 - **Test discipline:** look at the test sets once, after all choices are made. Any choice informed by test results turns them into validation data.
 - **Validation is now a selection set:** after choosing `best.pt` on penguins and mpg, their scores are optimistic; report the test sets as the honest numbers.
 - **Out-of-range tables:** Anscombe's 11-row tables give about 9 context rows, against 32–57 in training; treat it as a stress test of table size as well as of outliers.
-- **Prior limits:** two one-feature priors with even (homoscedastic) Gaussian noise will miss outliers (Anscombe III), uneven noise (mpg) and shapes beyond quadratic.
+- **Prior limits:** until T6, two one-feature priors with even (homoscedastic) Gaussian noise will miss outliers (Anscombe III), uneven noise (mpg) and shapes beyond quadratic.
 - **Calibration:** a good NLL with coverage far from 0.68 means σ is miscalibrated.
 - **Learning rate:** if the loss spikes or turns NaN, lower the peak rate or lengthen the warm-up. The paper chose its learning rate by "the lowest final training loss" [1].
 - **Checkpoint size:** about 6.5 MB each; keep only the best and the latest.
@@ -125,6 +128,7 @@ Where the code follows the paper, add a short reference in the docstring, for ex
 | `model/blocks.py` / `model/layers.py` | Query rows attend only to context rows | "our inter-sample attention does not allow the test samples to attend to each other but only to the training data" |
 | `model/embeddings.py` | Random column identity vectors | "a random vector of one-fourth the size of our embeddings through a learned linear layer" |
 | `model/prediction_heads.py` | Binned output | "a piece-wise constant output distribution" |
+| `data/prior_generator.py` (`CausalGraphPrior`) | Causal-graph prior, simplified | "we construct a directed acyclic graph specifying the causal structure underlying the dataset"; "we propagate randomly generated noise … through the root nodes"; "At each edge, we add Gaussian noise" |
 | `training/trainer.py` | Warm-up and cosine schedule | "linear warmup and cosine annealing" |
 | `training/evaluation.py`, `data/real_datasets.py` | Real development and test sets; repeated splits; per-dataset normalisation | quotes above |
 
