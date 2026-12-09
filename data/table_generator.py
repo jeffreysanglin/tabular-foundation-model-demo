@@ -36,7 +36,7 @@ class TableBatch:
     def from_targets(cls, targets, n_context, prior_names):
         """Hide y in the query rows of a [B, n, n_cols] tensor and package it as a batch."""
         hidden_mask = torch.zeros_like(targets, dtype=torch.bool)
-        hidden_mask[:, n_context:, -1] = True                   # [every table, context rows only, last column]
+        hidden_mask[:, n_context:, -1] = True                   # [every table, query rows only, last column]
         inputs = targets.masked_fill(hidden_mask, 0.0)          # redact the hidden cells to 0
         return cls(inputs, hidden_mask, targets, n_context, list(prior_names)) # return the class
 
@@ -90,10 +90,4 @@ class TableBatchGenerator:
         # from context_fraction interval (e.g. (0.5, 0.9))
         n_context = int(self.rng.uniform(*self.context_fraction) * self.n_rows)
 
-        # Build our hidden mask (for query rows)
-        hidden_mask = torch.zeros_like(targets, dtype=torch.bool)
-        hidden_mask[:, n_context:, -1] = True # hide y in query rows only
-
-        inputs = targets.masked_fill(hidden_mask, 0.0) # Redact query row's y's to 0.
-
-        return TableBatch(inputs, hidden_mask, targets, n_context, list(names)).to(device)
+        return TableBatch.from_targets(targets, n_context, names).to(device)
