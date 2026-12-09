@@ -14,8 +14,11 @@ class TrainConfig:
     grad_clip: float = 1.0              # maximum gradient norm per step (used in T2)
     use_bf16: bool = True               # bfloat16 autocast on CUDA if supported (used in T2)
     seed: int = 0
-    val_batches: int = 20               # fixed validation set size (used in T3)
-    val_seed: int = 1234
+    val_seed: int = 1234                # column tags for evaluation
+    gate_start_steps: int = 50          # "training NLL at the start" = mean of the first 50 steps
+    gate_min_nll_drop: float = 0.1      # training NLL must fall at least this much (nats) to count as progress
+    gate_patience: int = 3              # epochs without a new best validation NLL
+    coverage_range: tuple = (0.50, 0.85)
     checkpoint_dir: str = "checkpoints"
 
     @property

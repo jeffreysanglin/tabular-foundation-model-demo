@@ -1,10 +1,11 @@
-"""Training loop pieces: optimiser, learning-rate schedule and (from T2) the Trainer."""
+"""Training loop pieces: optimiser, learning-rate schedule and  the Trainer."""
 import os
+import numpy as np
 from dataclasses import asdict
 import math
 import torch
 
-from data.table_generator import TableBatchGenerator
+from .evaluation import evaluate
 from model import ModelConfig, TabularModel
 
 
@@ -44,9 +45,9 @@ def load_model(path, device):
 
 
 class Trainer:
-    """Train a TabularModel on freshly drawn synthetic tables."""
+    """Train a TabularModel on freshly drawn synthetic tables and validates on real tables."""
 
-    def __init__(self, model, table_generator, config, device):
+    def __init__(self, model, table_generator, val_tables, config, device):
         self.model = model.to(device)
         self.table_generator = table_generator          # TableBatchGenerator
         self.config = config                            # TrainConfig
@@ -56,61 +57,64 @@ class Trainer:
         self.device_type = torch.device(device).type    # "cuda" or "cpu", for autocast
         self.use_bf16 = config.use_bf16 and self.device_type == "cuda" and torch.cuda.is_bf16_supported()
         self.history = []                               # one dict of numbers per step
-        self.val_set = self._build_validation_set()
+        self.val_tables = {name: batch.to(device) for name, batch in val_tables.items()}
         self.epoch_log = []
 
-    def _build_validation_set(self):
-        """Pre-draw validation batches with a fixed seed, so every epoch is scored on the same tables."""
-        gen = TableBatchGenerator(
-            priors=self.table_generator.priors,
-            n_rows=self.table_generator.n_rows,
-            context_fraction=self.table_generator.context_fraction,
-            seed=self.config.val_seed
-        )
-        return [gen.draw_batch(self.config.batch_size, device=self.device) for _ in range(self.config.val_batches)]
-
-    def _tag_generator(self, i):
-        """Seeded generator so validation batch i always gets the same column tags."""
-        return torch.Generator(device=self.device).manual_seed(self.config.val_seed + i)
-
-    @torch.no_grad()
     def validate(self):
-        """Average metrics over the fixed validation set."""
-        self.model.eval()
-        totals = {}
-        for i, batch in enumerate(self.val_set):
-            with torch.autocast(device_type=self.device_type, dtype=torch.bfloat16, enabled=self.use_bf16):
-                loss, parts = self.model.loss(batch, return_parts=True, generator=self._tag_generator(i))
-            mean, sd = self.model.predict(batch, generator=self._tag_generator(i))
-            err = (mean - batch.targets)[batch.hidden_mask]                  # original units
-            metrics = {
-                "loss": loss.item(),
-                **{name: value.item() for name, value in parts.items()},
-                "rmse": err.pow(2).mean().sqrt().item(),
-                "coverage_1sd": ((err / sd[batch.hidden_mask]).abs() <= 1).float().mean().item(),
-            }
-            for key, value in metrics.items():
-                totals[key] = totals.get(key, 0.0) + value
-        return {key: value / len(self.val_set) for key, value in totals.items()}
+        """Per-dataset metrics on the real validation tables, plus their mean NLL for choosing best.pt."""
+        per_dataset = evaluate(self.model, self.val_tables, seed=self.config.val_seed)
+        mean_nll = sum(m["nll"] for m in per_dataset.values()) / len(per_dataset)
+        return per_dataset, mean_nll
 
     def save_checkpoint(self, path, epoch, val_metrics):
         """Save weights plus both configs, so the model can be rebuilt exactly."""
         torch.save({"model": self.model.state_dict(), "model_config": asdict(self.model.config),
                     "train_config": asdict(self.config), "epoch": epoch, "val": val_metrics}, path)
+    
+    def diagnose(self):
+        """One verdict on the latest epoch, checking the plan's conditions in order."""
+        cfg, log = self.config, self.epoch_log
+        start_nll = np.mean([h["nll"] for h in self.history[:cfg.gate_start_steps]])
+        if start_nll - log[-1]["train"]["nll"] < cfg.gate_min_nll_drop:
+            return "Training is not progressing on the priors: check learning rate, data or model."
+        val_nll = [e["val_nll"] for e in log]
+        stalled = len(val_nll) - 1 - int(np.argmin(val_nll)) >= cfg.gate_patience
+        train_falling = len(log) > cfg.gate_patience and \
+            log[-1]["train"]["nll"] < log[-1 - cfg.gate_patience]["train"]["nll"]
+        if (stalled and train_falling) or val_nll[-1] > val_nll[0]:
+            return "Learning on the priors is not transferring to real data: the priors may be unrepresentative."
+        for name, m in log[-1]["val"].items():
+            if m["r2"] < max(m["r2_linear"], m["r2_quadratic"]):
+                return f"{name}: worse than a simple polynomial fit on the same context rows."
+            low, high = cfg.coverage_range
+            if m["coverage_1sd"] < low:
+                return f"{name}: overconfident on real data (σ too small)."
+            if m["coverage_1sd"] > high:
+                return f"{name}: too cautious on real data (σ too large)."
+        return "Learning on the priors is transferring to real data."
 
     def fit(self):
-        """Train for n_epochs, validating each epoch; keep the best and the last checkpoint."""
+        """Train for n_epochs; score real validation data each epoch; keep the best and the last checkpoint."""
         os.makedirs(self.config.checkpoint_dir, exist_ok=True)
         best = float("inf")
         for epoch in range(1, self.config.n_epochs + 1):
-            train, val = self.train_epoch(), self.validate()
-            self.epoch_log.append({"epoch": epoch, "train": train, "val": val})
-            print(f"epoch {epoch:3d} | train loss {train['loss']:.3f} | val nll {val['nll']:.3f} "
-                  f"ce {val['ce']:.3f} rmse {val['rmse']:.3f} coverage {val['coverage_1sd']:.2f}")
-            if val["loss"] < best:
-                best = val["loss"]
-                self.save_checkpoint(os.path.join(self.config.checkpoint_dir, "best.pt"), epoch, val)
-        self.save_checkpoint(os.path.join(self.config.checkpoint_dir, "last.pt"), epoch, val)
+            train_metrics = self.train_epoch()
+            # validate() returns metrics per dataset, plus the mean NLL across datasets
+            val_metrics, val_nll = self.validate()
+            # epoch_log entry: train numbers, val per dataset, and the mean val NLL
+            self.epoch_log.append({"epoch": epoch, "train": train_metrics, "val": val_metrics, "val_nll": val_nll})
+            # Printed each epoch: a summary line, one line per dataset, then the verdict.
+            # RMSE is dropped: grams and mpg can't be averaged, so per-dataset R² replaces it.
+            print(f"epoch {epoch:3d} | train nll {train_metrics['nll']:.3f} | val nll {val_nll:.3f}")
+            for name, m in val_metrics.items():
+                print(f"    {name:9s} nll {m['nll']:6.3f}  r2 {m['r2']:.2f} (linear {m['r2_linear']:.2f}, "
+                      f"quadratic {m['r2_quadratic']:.2f})  coverage {m['coverage_1sd']:.2f}")
+            print(f"    verdict: {self.diagnose()}")
+            # best.pt chosen by mean validation NLL (Gaussian only), so changing λ doesn't change what "best" means
+            if val_nll < best:
+                best = val_nll
+                self.save_checkpoint(os.path.join(self.config.checkpoint_dir, "best.pt"), epoch, val_metrics)
+        self.save_checkpoint(os.path.join(self.config.checkpoint_dir, "last.pt"), epoch, val_metrics)
         return self.epoch_log
 
     def train_step(self):
