@@ -61,8 +61,12 @@ class Trainer:
 
     def _build_validation_set(self):
         """Pre-draw validation batches with a fixed seed, so every epoch is scored on the same tables."""
-        gen = TableBatchGenerator(priors=self.table_generator.priors, n_rows=self.table_generator.n_rows,
-                                  context_fraction=self.table_generator.context_fraction, seed=self.config.val_seed)
+        gen = TableBatchGenerator(
+            priors=self.table_generator.priors,
+            n_rows=self.table_generator.n_rows,
+            context_fraction=self.table_generator.context_fraction,
+            seed=self.config.val_seed
+        )
         return [gen.draw_batch(self.config.batch_size, device=self.device) for _ in range(self.config.val_batches)]
 
     def _tag_generator(self, i):
