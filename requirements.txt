@@ -8,6 +8,9 @@ seaborn>=0.13
 # Model selection and evaluation utilities
 scikit-learn>=1.4
 
+# Census data for the income evaluation in tabular_model_demo.ipynb
+folktables>=0.0.12
+
 # Model. On Linux, the PyPI wheel already includes CUDA support.
 # On Windows, or to match a specific CUDA version, install torch first with the
 # command from https://pytorch.org/get-started/locally/ and then run
