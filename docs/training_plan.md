@@ -58,6 +58,16 @@ Pitfalls:
 - **Originality:** keep the credit for adapted code visible and point out our own extensions (the training pipeline, the real-data diagnostics, the λ sweep).
 - **Length limits:** one page for the abstract and about 2 minutes for the short video are strict; draft to the limit, then cut.
 
+## Schedule
+
+| Day | Work |
+| --- | --- |
+| **Thu** | T6 → T8, NYPD data, demo notebook |
+| **Fri** | README; 2- and 15-minute outlines |
+| **Sat** | Slides (morning) → record and upload both videos; note both URLs |
+| **Sun** | Report and abstract (page 1); add the URLs to the last slide, the abstract and the end of the report; package and submit |
+| **Mon** | Buffer |
+
 ### TabPFN 2023 [2] vs 2025 [1], by chunk
 
 Our references and quotes are from the 2025 paper [1]. Where the original 2023 paper [2] differs, it is noted below; the full comparison is in `docs/tabpfn_versions.md`.
