@@ -33,6 +33,7 @@ def evaluate(model, tables, seed=1234):
     device = next(model.parameters()).device
     results = {}
     for i, (name, batch) in enumerate(tables.items()):
+        batch = batch.to(device)
         _, parts = model.loss(batch, return_parts=True, generator=_tag_generator(device, seed + i))
         mean, sd = model.predict(batch, generator=_tag_generator(device, seed + i))
         outputs, normaliser = model(batch, generator=_tag_generator(device, seed + i))          
