@@ -18,7 +18,7 @@ class TrainConfig:
     gate_start_steps: int = 50          # "training NLL at the start" = mean of the first 50 steps
     gate_min_nll_drop: float = 0.1      # training NLL must fall at least this much (nats) to count as progress
     gate_patience: int = 3              # epochs without a new best validation NLL
-    coverage_range: tuple = (0.50, 0.85)
+    coverage_range: tuple = (0.50, 0.85) # determining whether coverage is near ~68%
     checkpoint_dir: str = "checkpoints"
 
     @property

@@ -74,24 +74,34 @@ class Trainer:
     def diagnose(self):
         """One verdict on the latest epoch, checking the plan's conditions in order."""
         cfg, log = self.config, self.epoch_log
+
+        # 1. Learning at all? Training NLL must drop 0.1 nats below its first 50 steps.
         start_nll = np.mean([h["nll"] for h in self.history[:cfg.gate_start_steps]])
         if start_nll - log[-1]["train"]["nll"] < cfg.gate_min_nll_drop:
-            return "Training is not progressing on the priors: check learning rate, data or model."
-        val_nll = [e["val_nll"] for e in log]
-        stalled = len(val_nll) - 1 - int(np.argmin(val_nll)) >= cfg.gate_patience
-        train_falling = len(log) > cfg.gate_patience and \
-            log[-1]["train"]["nll"] < log[-1 - cfg.gate_patience]["train"]["nll"]
+            return "Training not progressing (priors): lr, data, model."
+        # 2. Transferring? Warn if synthetic NLL improves while real NLL stalls, or
+        # real NLL is worse than epoch 1. Checks progress of NLL
+        val_nll = [e["val_nll"] for e in log] # pull out val nll
+        stalled = len(val_nll) - 1 - int(np.argmin(val_nll)) >= cfg.gate_patience # if val nll is higher than the gate, it's stalled.
+        p = cfg.gate_patience 
+        train_falling = False
+        if len(log) >= 2 * p:
+            recent = np.mean([e["train"]["nll"] for e in log[-p:]])            # last 3 epochs
+            earlier = np.mean([e["train"]["nll"] for e in log[-2 * p:-p]])    # the 3 before
+            train_falling = earlier - recent >= cfg.gate_min_nll_drop
         if (stalled and train_falling) or val_nll[-1] > val_nll[0]:
-            return "Learning on the priors is not transferring to real data: the priors may be unrepresentative."
-        for name, m in log[-1]["val"].items():
+            return "Learning (priors) not transfer 2 real data: priors maybe unrepresentative."
+        for dataset_name, m in log[-1]["val"].items():
+            # 3. Better than a linear or quadratic fit on the same context rows?
             if m["r2"] < max(m["r2_linear"], m["r2_quadratic"]):
-                return f"{name}: worse than a simple polynomial fit on the same context rows."
+                return f"{dataset_name}: worse than a simple polynomial fit on the same context rows."
+            # 4–5. Honest σ? About 68% of true values should fall within ±1σ.
             low, high = cfg.coverage_range
             if m["coverage_1sd"] < low:
-                return f"{name}: overconfident on real data (σ too small)."
+                return f"{dataset_name}: overconfident on real data (σ too small)."
             if m["coverage_1sd"] > high:
-                return f"{name}: too cautious on real data (σ too large)."
-        return "Learning on the priors is transferring to real data."
+                return f"{dataset_name}: too cautious on real data (σ too large)."
+        return "Learning on the priors successful."
 
     def fit(self):
         """Train for n_epochs; score real validation data each epoch; keep the best and the last checkpoint."""
@@ -105,11 +115,23 @@ class Trainer:
             self.epoch_log.append({"epoch": epoch, "train": train_metrics, "val": val_metrics, "val_nll": val_nll})
             # Printed each epoch: a summary line, one line per dataset, then the verdict.
             # RMSE is dropped: grams and mpg can't be averaged, so per-dataset R² replaces it.
-            print(f"epoch {epoch:3d} | train nll {train_metrics['nll']:.3f} | val nll {val_nll:.3f}")
-            for name, m in val_metrics.items():
-                print(f"    {name:9s} nll {m['nll']:6.3f}  r2 {m['r2']:.2f} (linear {m['r2_linear']:.2f}, "
-                      f"quadratic {m['r2_quadratic']:.2f})  coverage {m['coverage_1sd']:.2f}")
+            print(f"EPOCH: {epoch:3d}")
+            # Loss on training set
+            print(f"\tTraining NLL: {train_metrics['nll']:.3f}")
+            # Loss on validation set
+            print(f"\tValidation NLL: {val_nll:.3f}")
+            # Validation scores on real datasets
+            for dataset_name, m in val_metrics.items():
+                # NLL: for each hidden cell, how unlikely the true y under pred normal distribution N(mean, variance)
+                # R^2: correlation coefficient of predicted and true y from gaussian head.
+                print(f"\t{dataset_name:9s} nll: {m['nll']:6.3f}  r2: {m['r2']:.2f}")
+                # Baseline R²: linear fit and quadratic (ridge) fit on each table's context 
+                # rows, scored on its query rows
+                print(f"\t\t(linear {m['r2_linear']:.2f}, quadratic {m['r2_quadratic']:.2f})")  
+                # fraction of hidden cells where true value within 1 SD of mean.
+                print(f"\tcoverage {m['coverage_1sd']:.2f}")
             print(f"    verdict: {self.diagnose()}")
+            print("-------------------------------\n")
             # best.pt chosen by mean validation NLL (Gaussian only), so changing λ doesn't change what "best" means
             if val_nll < best:
                 best = val_nll
