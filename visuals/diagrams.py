@@ -114,9 +114,9 @@ def dag(parents, features=(), target=None, ax=None, title=None):
 def node_to_numbers():
     """How one node's column is computed from its parents' columns."""
     fig, (ax,) = _canvas(13, 3.4)
-    steps = ["Parent columns\nx₁, x₂, …\n(one value per row)", "Weighted sum\n+ bias\nw₁x₁ + w₂x₂ + b",
-             "Activation f\nidentity, tanh, ReLU,\nsine or square", "Rescale\nto mean 0, SD 1",
-             "Add noise\nε ~ N(0, σ²)\nper row", "This node's\ncolumn"]
+    steps = ["Parent columns:\nx₁, x₂, …\n(one value per row)", "Weighted sum\n+ bias\nw₁x₁ + w₂x₂ + b",
+             "Activation f:\nidentity, tanh, ReLU,\nsine or square", "Rescale\nto mean 0, SD 1 (normalize)",
+             "Add noise\nε ~ N(0, σ²)\nper row", "Output: This node's\ncolumn in\nthe dataset"]
     for i, text in enumerate(steps):
         fill = CONTEXT_FILL if i in (0, 5) else "white"
         _box(ax, 1.1 + 2.15 * i, 1.2, text, w=1.95, h=1.35, fill=fill, size=9.5)
@@ -195,6 +195,7 @@ def two_axis_attention(n_rows=8, n_context=5, n_cols=3, row=6, col=2):
     titles = ["1. Across features: the cell attends to\nevery cell in its own row",
               "2. Across rows: the cell attends to its own\ncolumn, in the context rows only"]
     for step, (ax, title) in enumerate(zip(axes, titles)):
+        #Draw in the middle pixel of the cell.
         centre = _table_grid(ax, n_rows, n_context, n_cols)
         keys = [(row, c) for c in range(n_cols)] if step == 0 else [(r, col) for r in range(n_context)]
         qx, qy = centre(row, col)
