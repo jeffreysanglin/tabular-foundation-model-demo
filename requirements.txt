@@ -1,15 +1,19 @@
-# Numerics and prior sampling
+# Numerics and data handling
 numpy>=2.0
+pandas>=2.0
 
-# Plotting, used by data/example_prior_generator.ipynb
+# Plotting, used by the notebooks and visuals/
 matplotlib>=3.8
 seaborn>=0.13
 
-# Model selection and evaluation utilities
+# Baselines, evaluation metrics and the diabetes dataset
 scikit-learn>=1.4
 
 # Census data for the income evaluation in tabular_model_demo.ipynb
 folktables>=0.0.12
+
+# Notebooks; 4.1 or later renders the Mermaid flowchart in the demo
+jupyterlab>=4.1
 
 # Model. On Linux, the PyPI wheel already includes CUDA support.
 # On Windows, or to match a specific CUDA version, install torch first with the
