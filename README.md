@@ -125,7 +125,7 @@ A walk through how a tabular foundation model works, using the trained checkpoin
 ## Acknowledgements, licences and citations
 
 - **This project** is released under the MIT License (see `LICENSE`). It is an independent, simplified demonstration of the prior-fitted network approach and does not use TabPFN's code.
-- **Adapted code:** the causal-graph sampler in `data/prior_generator.py` (`sample_cauchy_dag`) is adapted from TabICL's `RandomCauchyDAG`, https://github.com/soda-inria/tabicl, BSD 3-Clause License, Copyright (c) 2025, Soda team @ Inria. The notice is kept in the code.
+- **Adapted code:** the causal-graph sampler in `data/prior_generator.py` (`sample_cauchy_dag`) is adapted from TabICL's `RandomCauchyDAG`, https://github.com/soda-inria/tabicl, BSD 3-Clause License, Copyright (c) 2025, Soda team @ Inria. The copyright notice is kept in the code, and the full licence text is in `THIRD_PARTY_NOTICES.md`.
 - **Datasets** remain under their sources' terms; the census data is a public U.S. Census Bureau release.
 
 ### References
