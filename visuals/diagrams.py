@@ -260,35 +260,33 @@ def attention_patterns(n_rows=6, n_context=4, n_cols=3):
 def binning(n_bins=64, clip_sd=5.0, context_mean=4200.0, context_sd=800.0):
     """How the binned head's 64 probabilities become a filled-in value and an interval (illustrative numbers)."""
     edges = np.linspace(-clip_sd, clip_sd, n_bins + 1)
+    # bin width and midpoints
     centres, width = (edges[:-1] + edges[1:]) / 2, edges[1] - edges[0]
+    # mock dta for a bi modal distribution
     density = 0.6 * np.exp(-0.5 * ((centres + 1.0) / 0.45) ** 2) + 0.4 * np.exp(-0.5 * ((centres - 1.2) / 0.5) ** 2)
-    probs = density / density.sum()                                    # an illustrative two-peaked histogram
+    # calc the probabilities and mean
+    probs = density / density.sum()
     mean = (probs * centres).sum()
+    # Running total of probs from the left.
     cdf = probs.cumsum()
+    # Identify where middle 68% start and end.
     lo, hi = centres[np.searchsorted(cdf, 0.16)], centres[np.searchsorted(cdf, 0.84)]
     sd = np.sqrt((probs * (centres - mean) ** 2).sum())
-
+    # Make drawing
     fig, (ax,) = _canvas(12, 5)
-    ax.axvspan(lo - width / 2, hi + width / 2, color=GRID, zorder=0, label="16th–84th percentile (68% interval)")
+    ax.axvspan(lo - width / 2, hi + width / 2, color=GRID, zorder=0, label="Middle 68%")
     ax.bar(centres, probs, width=width * 0.92, color=BLUE, label="binned head: probability per bin")
     grid = np.linspace(-clip_sd, clip_sd, 400)
     gauss = np.exp(-0.5 * ((grid - mean) / sd) ** 2) / (sd * np.sqrt(2 * np.pi)) * width
     ax.plot(grid, gauss, color=TEXT_2, ls="--", lw=1.4, label="a Gaussian with the same mean and SD")
-    ax.axvline(mean, color=ORANGE, lw=2, label=f"filled-in value: Σ p·centre = {mean:+.2f} SD")
-    ax.set(xlim=(-3.5, 3.5), xlabel="normalised units (context SDs from the context mean)",
+    ax.axvline(mean, color=ORANGE, lw=2, label=f"Mean point-prediction")
+    ax.set(xlim=(-3.5, 3.5), xlabel="normalised units",
            ylabel="probability")
     top = ax.secondary_xaxis("top", functions=(lambda z: z * context_sd + context_mean,
                                                lambda v: (v - context_mean) / context_sd))
-    top.set_xlabel(f"original units: z · {context_sd:g} + {context_mean:g} (this table's context SD and mean)",
-                   color=TEXT_2)
     ax.legend(frameon=False, fontsize=9, loc="upper left")
-    ax.set_title(f"Binned head: {n_bins} bins of {width:.3f} SD over ±{clip_sd:g} SD give a histogram "
+    ax.set_title(f"Illustration: Binned head: {n_bins} bins of {width:.3f} SD over ±{clip_sd:g} SD give a histogram (mock data) "
                  "for each hidden cell", color=TEXT, loc="left", fontsize=11, pad=34)
-    steps = ("1. softmax: 64 scores → 64 probabilities\n2. filled-in value: probability-weighted mean\n"
-             "3. interval: where the cumulative sum\n    passes 16% and 84%\n4. back to original units:\n"
-             "    z · context SD + context mean")
-    ax.text(0.74, 0.97, steps, transform=ax.transAxes, ha="left", va="top", fontsize=9, color=TEXT,
-            bbox=dict(boxstyle="round", facecolor="white", edgecolor=GRID))
     for side in ("right",):
         ax.spines[side].set_visible(False)
     fig.tight_layout()
