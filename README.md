@@ -4,22 +4,22 @@ A small, from-scratch **prior-fitted network** for tabular data: a transformer t
 
 ## Results at a glance
 
-From-scratch model outperforms baselines on first pass without training on those first-time datasets:
+Without ever training on these datasets, the model matches or beats regressions fitted to each table on three of four, and loses on diabetes:
 
 | Dataset | Role | Model (binned head) | Best baseline |
 | --- | --- | --- | --- |
 | Palmer penguins | Validation | 0.80 | 0.75 |
 | Auto MPG | Validation | 0.73 | 0.68 |
-| ACS income, New York 2018 | Evaluation | 0.39 | 0.36 |
+| ACS income, New York 2018 | Test | 0.39 | 0.36 |
 | Diabetes | Test | 0.20 | 0.37 |
 
 ## Installation
 ### System rec's
 
-- **A mid-range home PC is enough.** The model has about 1.6 million parameters, trained on a single consumer NVIDIA GPU (~1hr).
+- **A mid-range home PC is enough.** The model has about 1.6 million parameters, trained on a single consumer NVIDIA GPU (about 1 hour per training run).
 - **GPU:** an NVIDIA GPU with CUDA is recommended for training. The demonstration notebook runs on cpu.
 - **Python 3.12**
-- **Disk:** about 150 MB for the downloaded census files (only a small sample is kept for the evaluation).
+- **Disk:** about 150 MB for the downloaded census files (only a small sample is kept for the income test).
 
 ### Steps
 
@@ -37,21 +37,31 @@ Create a new env:
    conda activate tabular
    ```
 
-Installs - PyTorch first.
+Install PyTorch first, using the command for your system (CUDA version or CPU) from https://pytorch.org/get-started/locally/.
 
-Then, install the remaining packages and JupyterLab:
+Then, install the remaining packages, including JupyterLab:
 
    ```bash
-   pip install -r requirements.txt pandas jupyterlab
+   pip install -r requirements.txt
    ```
 
-   Key packages: `torch` (the model), `numpy` and `pandas` (data), `scikit-learn` (baselines and the diabetes data), `seaborn` (penguins, mpg and Anscombe data), `folktables` (census data), `matplotlib` (plots).
+   Key packages: `torch` (the model), `numpy` and `pandas` (data), `scikit-learn` (baselines and the diabetes data), `seaborn` (penguins, mpg and Anscombe data), `folktables` (census data), `matplotlib` (plots), `jupyterlab` (notebooks).
+
+Check the install. This should print `True` if PyTorch can use your GPU:
+
+   ```bash
+   python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+   ```
 
 Open JupyterLab and run `train_model.ipynb`, then `tabular_model_demo.ipynb`, each top to bottom:
 
+   ```bash
+   jupyter lab
+   ```
+
 ### Datasets
 
-The notebooks download every dataset on first use and save it in `datasets/`, which git ignores.
+The notebooks download every dataset on first use and save it in `datasets/`, which git ignores. The submission zip already includes `datasets/` (the small CSVs and a 5,000-row census sample) and the trained checkpoint `checkpoints/lambda_1/best.pt`, so the notebooks run without downloading anything, and `tabular_model_demo.ipynb` runs without training first.
 
 | Dataset | Used for | Source |
 | --- | --- | --- |
