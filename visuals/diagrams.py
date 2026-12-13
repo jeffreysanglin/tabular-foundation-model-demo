@@ -258,36 +258,46 @@ def attention_patterns(n_rows=6, n_context=4, n_cols=3):
 # -------------------------------------------------------------------------------------
 
 def binning(n_bins=64, clip_sd=5.0, context_mean=4200.0, context_sd=800.0):
-    """How the binned head's 64 probabilities become a filled-in value and an interval (illustrative numbers)."""
+    """How to read the binned head's 64 probabilities when there are two likely values (illustrative numbers)."""
     edges = np.linspace(-clip_sd, clip_sd, n_bins + 1)
     # bin width and midpoints
     centres, width = (edges[:-1] + edges[1:]) / 2, edges[1] - edges[0]
-    # mock dta for a bi modal distribution
+    # mock data for a bimodal distribution
     density = 0.6 * np.exp(-0.5 * ((centres + 1.0) / 0.45) ** 2) + 0.4 * np.exp(-0.5 * ((centres - 1.2) / 0.5) ** 2)
-    # calc the probabilities and mean
     probs = density / density.sum()
     mean = (probs * centres).sum()
-    # Running total of probs from the left.
-    cdf = probs.cumsum()
-    # Identify where middle 68% start and end.
-    lo, hi = centres[np.searchsorted(cdf, 0.16)], centres[np.searchsorted(cdf, 0.84)]
     sd = np.sqrt((probs * (centres - mean) ** 2).sum())
-    # Make drawing
+
+    # The likely values: the two peaks, and how much probability lies on each side of the dip between them
+    peaks = [i for i in range(1, n_bins - 1) if probs[i] >= probs[i - 1] and probs[i] > probs[i + 1]
+             and probs[i] > 0.2 * probs.max()]
+    dip = peaks[0] + int(np.argmin(probs[peaks[0]:peaks[1] + 1]))
+    masses = [probs[:dip].sum(), probs[dip:].sum()]
+
+    # Most likely 68%: the highest bins, added until they hold 68% of the probability (may be two separate regions)
+    order = np.argsort(probs)[::-1]
+    keep = np.zeros(n_bins, bool)
+    keep[order[:np.searchsorted(np.cumsum(probs[order]), 0.68) + 1]] = True
+
     fig, (ax,) = _canvas(12, 5)
-    ax.axvspan(lo - width / 2, hi + width / 2, color=GRID, zorder=0, label="Middle 68%")
+    for k, i in enumerate(np.flatnonzero(keep)):
+        ax.axvspan(centres[i] - width / 2, centres[i] + width / 2, color=GRID, zorder=0,
+                   label="most likely 68% of values" if k == 0 else None)
     ax.bar(centres, probs, width=width * 0.92, color=BLUE, label="binned head: probability per bin")
     grid = np.linspace(-clip_sd, clip_sd, 400)
     gauss = np.exp(-0.5 * ((grid - mean) / sd) ** 2) / (sd * np.sqrt(2 * np.pi)) * width
     ax.plot(grid, gauss, color=TEXT_2, ls="--", lw=1.4, label="a Gaussian with the same mean and SD")
-    ax.axvline(mean, color=ORANGE, lw=2, label=f"Mean point-prediction")
-    ax.set(xlim=(-3.5, 3.5), xlabel="normalised units",
-           ylabel="probability")
-    top = ax.secondary_xaxis("top", functions=(lambda z: z * context_sd + context_mean,
-                                               lambda v: (v - context_mean) / context_sd))
-    ax.legend(frameon=False, fontsize=9, loc="upper left")
-    ax.set_title(f"Illustration: Binned head: {n_bins} bins of {width:.3f} SD over ±{clip_sd:g} SD give a histogram (mock data) "
-                 "for each hidden cell", color=TEXT, loc="left", fontsize=11, pad=34)
-    for side in ("right",):
-        ax.spines[side].set_visible(False)
+    ax.axvline(mean, color=TEXT_2, ls=":", lw=1.5, label="mean: falls between the peaks")
+    for i, mass in zip(peaks, masses):
+        ax.annotate(f"likely value\n{centres[i] * context_sd + context_mean:,.0f} ({mass:.0%})",
+                    xy=(centres[i], probs[i]), xytext=(centres[i], probs[i] + 0.012), ha="center",
+                    fontsize=9, color=ORANGE, weight="bold", arrowprops=dict(arrowstyle="-", color=ORANGE))
+    ax.set(xlim=(-3.5, 3.5), ylim=(0, probs.max() * 1.35), xlabel="normalised units", ylabel="probability")
+    ax.secondary_xaxis("top", functions=(lambda z: z * context_sd + context_mean,
+                                         lambda v: (v - context_mean) / context_sd))
+    ax.legend(frameon=False, fontsize=9, loc="upper right")
+    ax.set_title(f"Illustration: Binned head: {n_bins} bins of {width:.3f} SD over ±{clip_sd:g} SD give a histogram "
+                 "(mock data) for each hidden cell", color=TEXT, loc="left", fontsize=11, pad=34)
+    ax.spines["right"].set_visible(False)
     fig.tight_layout()
     return fig
