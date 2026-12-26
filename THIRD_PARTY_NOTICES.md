@@ -32,4 +32,15 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## Relationship to this repository's license
+
+The MIT + No Capture License (MITNC-1.1) governs the original contributions in this
+repository. It does not apply to the third-party material described above: the adapted
+code in `data/prior_generator.py` (`sample_cauchy_dag`) remains under BSD 3-Clause,
+including all rights that BSD grants (use, modification, redistribution, and use in
+AI/ML training and data mining), and the datasets in this repository remain under their
+respective sources' terms. MITNC-1.1's flow-down provisions cover only this repository's
+original contributions and works derived from them, and never extend to this
+third-party material or to the datasets.
 ```
