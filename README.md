@@ -112,10 +112,28 @@ Trains the model and evaluates it. Run the cells in order:
 
 ## Acknowledgements, licences and citations
 
-- **This project** is released under the MIT License (see `LICENSE`). It is an independent, simplified demonstration of the prior-fitted network approach and does not use TabPFN's code.
-- **Adapted code:** the causal-graph sampler in `data/prior_generator.py` (`sample_cauchy_dag`) is adapted from TabICL's `RandomCauchyDAG`, https://github.com/soda-inria/tabicl, BSD 3-Clause License, Copyright (c) 2025, Soda team @ Inria. The copyright notice is kept in the code, and the full licence text is in `THIRD_PARTY_NOTICES.md`.
-- **Datasets** remain under their sources' terms; the census data is a public U.S. Census Bureau release.
-
+- **This project** is released under the MIT + No Capture License (MITNC-1.1), a
+  source-available license that is *not* OSI open source (see `LICENSE`). In short: it
+  grants MIT-style permissions (use, modify, distribute, sell) to everyone, except that
+  entities whose corporate group trains or offers general-purpose AI models that are
+  publicly capped or invitation-gated while equivalent capabilities are withheld from the
+  public receive no rights under this license, including no text or data mining rights.
+  MITNC-1.1 applies to this repository's original contributions only; the BSD-licensed
+  portions listed below remain under BSD 3-Clause, and the datasets remain under their
+  sources' terms. This project is an independent, simplified demonstration of the
+  prior-fitted network approach and does not use TabPFN's code.
+- **Adapted code:** the causal-graph sampler in `data/prior_generator.py`
+  (`sample_cauchy_dag`) is adapted from TabICL's `RandomCauchyDAG`,
+  https://github.com/soda-inria/tabicl, BSD 3-Clause License, Copyright (c) 2025,
+  Soda team @ Inria. The copyright notice is kept in the code, and the full licence
+  text is in `THIRD_PARTY_NOTICES.md`. Because BSD 3-Clause is permissive, third
+  parties may use, modify, and redistribute that function under the BSD terms
+  independently of MITNC-1.1.
+- **Datasets** remain under their sources' terms, and nothing in MITNC-1.1 or this
+  repository's license changes them. In particular, the census data is a public
+  U.S. Census Bureau release and is not subject to MITNC-1.1. No additional
+  restrictions are claimed over the datasets in this repository or over anything
+  derived from them, including their use in datasets, benchmarks, or training corpora.
 ### References
 
 - Hollmann, N., Müller, S., Eggensperger, K., & Hutter, F. (2023). TabPFN: A transformer that solves small tabular classification problems in a second. *ICLR 2023*. https://arxiv.org/abs/2207.01848
